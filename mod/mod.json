@@ -1,9 +1,39 @@
 {
   "place": "none",
   "title": "Kessel",
-  "overlay": { "kind": "popup", "width": 2, "height": 2 },
+  "overlay": {
+    "kind": "popup",
+    "width": 2,
+    "height": 2
+  },
   "palette": [
-    { "title": "Kessel: open the latest handoff", "command": "mod.open", "args": { "name": "kessel" }, "words": "handoff commands copy" },
-    { "title": "Kessel: stop watching for handoffs", "command": "kessel.stop", "words": "handoff quit close" }
+    {
+      "title": "Kessel: open the latest handoff",
+      "command": "mod.open",
+      "args": {
+        "name": "kessel"
+      },
+      "words": "handoff commands copy"
+    },
+    {
+      "title": "Kessel: stop watching for handoffs",
+      "command": "kessel.stop",
+      "words": "handoff quit close"
+    },
+    {
+      "title": "Kessel: check for an update",
+      "command": "kessel.update",
+      "words": "update upgrade new version shipment"
+    },
+    {
+      "title": "Kessel: turn update checks off",
+      "command": "kessel.updates-off",
+      "words": "update quiet stop checking"
+    },
+    {
+      "title": "Kessel: turn update checks on",
+      "command": "kessel.updates-on",
+      "words": "update start checking"
+    }
   ]
 }

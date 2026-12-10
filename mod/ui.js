@@ -15,7 +15,7 @@ import { tileFor } from "./look.js";
 /**
  * @typedef {{ flash: string | null, open: (h: Handoff) => void, dismiss: (h: Handoff) => void,
  *   copy: (h: Handoff, i: number, cx: Cx) => void, copyAll: (h: Handoff, cx: Cx) => void,
- *   copyMessage: (h: Handoff, cx: Cx) => void }} ToastActions
+ *   copyMessage: (h: Handoff, cx: Cx) => void, openUpdate: () => void, dismissUpdate: () => void }} ToastActions
  */
 
 /** Keeps a press on a control from reaching the window under it (a window drags on any press it isn't stopped). */
@@ -94,19 +94,86 @@ function architectStrip(h, p, f, copied, onCopyMessage) {
  * The toast window: the newest handoff in front, up to three older ones as
  * slim cards behind it.
  * @param {Handoff[]} list newest first
+ * @param {{ title: string, line: string } | null} update the update card's words, while one waits
  * @param {(h: Handoff) => Progress} progressOf
  * @param {Palette} p
  * @param {Fonts} f
  * @param {ToastActions} on
  */
-export function toastStack(list, progressOf, p, f, on) {
+export function toastStack(list, update, progressOf, p, f, on) {
   const front = list[0];
   const behind = list.slice(1, 1 + TOAST.compacts).reverse();
   return v_flex().id("kessel-toasts").w(TOAST.width).justify_end().gap(TOAST.compactGap)
     .font_family(f.ui).text_color(p.ink)
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+    .when(Boolean(update), (el) => el.child(updateCard(update, p, on)))
     .children(behind.map((h) => compactToast(h, p, on)))
-    .child(frontToast(front, progressOf(front), p, f, on));
+    .when(Boolean(front), (el) => el.child(frontToast(front, progressOf(front), p, f, on)));
+}
+
+/** The update card: a slim card on top of the stack, click to see the update, × to put it away until a newer one.
+ * @param {{ title: string, line: string }} w @param {Palette} p @param {ToastActions} on */
+function updateCard(w, p, on) {
+  return button("update-card", h_flex().h(TOAST.compact).flex_none().items_center().gap(10)
+    .rounded(14).border(1).border_color(p.edge).bg(p.compact).px(14)
+    .hover((s) => s.border_color(p.accent))
+    .child(div().flex_none().size(22).rounded(7).bg(p.chip).flex().items_center().justify_center()
+      .text_size(12).font_weight(700).text_color("#ffffff").child("↑"))
+    .child(div().flex_none().text_size(13).font_weight(600).child(w.title))
+    .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(p.muted).child(w.line))
+    .child(button("update-card-x", div().flex_none().size(24).rounded(7).flex().items_center().justify_center()
+      .text_size(13).text_color(p.muted).hover((s) => s.bg(p.hover)).child("×"), () => on.dismissUpdate())),
+  () => on.openUpdate());
+}
+
+/** The update dialog's size in px for `w`: its width, and a height that fits what it says.
+ * @param {import("./update.js").DialogWords} w */
+export function updateDialogSize(w) {
+  const U = UPDATE;
+  const textW = U.width - 2 * U.pad;
+  const lines = w.lines.reduce((n, l) => n + Math.max(1, Math.ceil((l.length * 7.7) / textW)), 0);
+  const lineGaps = Math.max(0, w.lines.length - 1) * U.lineGap;
+  const changes = w.changes.length ? U.label + U.labelGap + w.changes.length * U.change + (w.more ? U.change : 0) + U.gap : 0;
+  return { width: U.width, height: U.pad + U.title + U.gap + lines * U.line + lineGaps + U.gap + changes + U.buttons + U.pad + 12 };
+}
+
+const UPDATE = { width: 520, pad: 24, title: 30, gap: 16, line: 20, lineGap: 6, label: 16, labelGap: 8, change: 24, buttons: 40 };
+
+/**
+ * The update dialog.
+ * @param {import("./update.js").DialogWords} w
+ * @param {Palette} p
+ * @param {Fonts} f
+ * @param {(id: string, cx: Cx) => void} onButton
+ */
+export function updateDialog(w, p, f, onButton) {
+  const U = UPDATE;
+  const changes = v_flex().gap(0)
+    .child(div().h(U.label).mb(U.labelGap).text_size(11).font_weight(600).text_color(p.muted).child("WHAT'S IN THE SHIPMENT"))
+    .children(w.changes.map((c) => h_flex().h(U.change).items_center().gap(8)
+      .child(div().flex_none().text_color(p.accent).text_size(12).child("·"))
+      .child(div().flex_1().min_w(0).truncate().font_family(f.mono).text_size(12).text_color(p.soft).child(c.text))
+      .when(Boolean(c.pr), (el) => el.child(div().flex_none().text_size(11.5).text_color(p.dim).child(c.pr)))))
+    .when(w.more > 0, (el) => el.child(div().h(U.change).text_size(12).text_color(p.dim).child(`and ${w.more} more`)));
+  const buttons = w.buttons.map((b, i) => {
+    const main = i === w.buttons.length - 1 && b.id !== "close";
+    return button(`update-${b.id}`, div().flex_none().h(U.buttons).px(18).rounded(12).flex().items_center()
+      .text_size(13.5).font_weight(main ? 600 : 500)
+      .when(main, (el) => el.bg(p.button).text_color("#ffffff").hover((st) => st.bg(p.buttonHover)))
+      .when(!main, (el) => el.border(1).border_color("#ffffff1a").text_color(p.soft).hover((st) => st.bg(p.hover)))
+      .child(b.label), (_e, cx) => onButton(b.id, cx));
+  });
+  return v_flex().id("kessel-update").size_full().rounded(22).border(1).border_color(p.edge).bg(p.cardSolid)
+    .font_family(f.ui).text_color(p.ink).p(U.pad).gap(U.gap)
+    .child(h_flex().h(U.title).flex_none().items_center().gap(10)
+      .child(div().flex_none().size(28).rounded(9).bg(p.chip).flex().items_center().justify_center()
+        .text_size(14).font_weight(700).text_color("#ffffff").child("↑"))
+      .child(div().flex_1().text_size(18).font_weight(600).child(w.title))
+      .when(w.busy, (el) => el.child(div().flex_none().text_size(13).text_color(p.accentInk).frames(["◐", "◓", "◑", "◒"], 120))))
+    .child(v_flex().flex_none().w_full().gap(U.lineGap).children(w.lines.map((l) => div().w_full().text_size(13.5).text_color(p.soft).child(l))))
+    .when(w.changes.length > 0, (el) => el.child(changes))
+    .child(div().flex_1())
+    .child(h_flex().flex_none().justify_end().gap(10).children(buttons));
 }
 
 /** An older handoff, behind the front one: one line, click to open, × to dismiss.
@@ -174,6 +241,29 @@ function frontToast(h, pr, p, f, on) {
   () => on.open(h));
 }
 
+/**
+ * Motion, set once by main.js: off when the system asks for reduced motion.
+ * @type {{ on: boolean }}
+ */
+export const MOTION = { on: true };
+
+/** The bar's ease from its old fill to its new one, run natively (gpui-kit's `transition`). */
+export const BAR_EASE = /** @type {const} */ ({ duration: 250, easing: "ease-out" });
+
+/**
+ * The progress bar's fill, in px: a transition eases between two lengths it
+ * can compare, which a percentage isn't. Its id keeps it the same element
+ * from one render to the next, so a new width eases from the old one; with
+ * reduced motion it jumps.
+ * @param {number} pct 0 to 1
+ * @param {number} width the bar's full width in px
+ * @param {Palette} p
+ */
+function progressFill(pct, width, p) {
+  const fill = div().id("progress-fill").h(OVERLAY.bar).rounded(3).bg(p.accent).w(Math.round(pct * width));
+  return MOTION.on ? fill.transition("width", BAR_EASE) : fill;
+}
+
 /** A small uppercase section label.
  * @param {Palette} p @param {string | null} lead @param {import("gpui-kit").Color | null} leadColor
  * @param {string} words @param {string | null} right */
@@ -198,7 +288,7 @@ function kbd(p, text) {
  * @param {Progress | null} pr
  * @param {Palette} p
  * @param {Fonts} f
- * @param {{ flash: string | null, height: number | null, copy: (i: number, cx: Cx) => void, copyAll: (cx: Cx) => void,
+ * @param {{ flash: string | null, height: number | null, barWidth: number, copy: (i: number, cx: Cx) => void, copyAll: (cx: Cx) => void,
  *   copyMessage: (cx: Cx) => void, pick: (h: Handoff, cx: Cx) => void, dismiss: () => void }} on
  */
 export function overlayCard(h, others, pr, p, f, on) {
@@ -275,9 +365,9 @@ export function overlayCard(h, others, pr, p, f, on) {
         .child(div().flex_none().w(44).text_size(11.5).font_weight(600).text_color(isDone || tag === "copied" ? p.good : p.accentInk).child(tag)),
       (_e, cx) => on.copy(i, cx));
     });
-    body.child(v_flex().flex_none().gap(O.labelGap)
+    body.child(v_flex().id("run").flex_none().gap(O.labelGap)
       .child(label(p, null, null, `Run these · ${done} of ${n}`, "copy one, paste, the next lights up"))
-      .child(div().h(O.bar).flex_none().rounded(3).bg(p.track).child(div().h(O.bar).rounded(3).bg(p.accent).w(`${Math.round(pct * 100)}%`)))
+      .child(div().id("progress-track").h(O.bar).flex_none().rounded(3).bg(p.track).child(progressFill(pct, on.barWidth, p)))
       .child(v_flex().gap(O.rowGap).children(rows))
       .when(Boolean(h.after), (el) => el.child(div().h(O.after).truncate().text_size(12).text_color(p.dim).child(plain(h.after)))));
   }

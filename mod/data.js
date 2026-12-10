@@ -204,12 +204,14 @@ export function frontHeight(h) {
   return body + 2 * T.pad + 2;
 }
 
-/** The whole toast window's height: the front card and up to three compact ones behind it.
- * @param {Handoff[]} list */
-export function toastHeight(list) {
-  if (!list.length) return 0;
+/** The whole toast window's height: the front card, up to three compact ones
+ * behind it, and the update card on top while an update waits.
+ * @param {Handoff[]} list @param {boolean} [update] */
+export function toastHeight(list, update = false) {
+  const card = update ? TOAST.compact : 0;
+  if (!list.length) return card;
   const behind = Math.min(list.length - 1, TOAST.compacts);
-  return frontHeight(list[0]) + behind * (TOAST.compact + TOAST.compactGap);
+  return frontHeight(list[0]) + behind * (TOAST.compact + TOAST.compactGap) + (update ? card + TOAST.compactGap : 0);
 }
 
 /**
