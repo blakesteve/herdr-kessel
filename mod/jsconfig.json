@@ -1,0 +1,23 @@
+{
+  "// why": [
+    "Type-checks the mod against Herdr's own declarations. Run it through the",
+    "installed link (npm run typecheck), so ../../herdr.d.ts is Herdr's",
+    "~/.config/herdr-app/herdr.d.ts and gpui-kit.d.ts is the copy Herdr writes",
+    "beside the mod. Both are rewritten on every Herdr start and git-ignored.",
+    "strictNullChecks is off, as in Herdr's own: a view's state is set in init."
+  ],
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ES2022",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022"],
+    "checkJs": true,
+    "strict": true,
+    "strictNullChecks": false,
+    "noEmit": true,
+    "preserveSymlinks": true,
+    "baseUrl": ".",
+    "paths": { "herdr": ["../../herdr.d.ts"] }
+  },
+  "include": ["*.js", "gpui-kit.d.ts"]
+}
