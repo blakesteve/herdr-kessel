@@ -20,7 +20,7 @@ function run(input, env = {}) {
       input: typeof input === "string" ? input : JSON.stringify(input), env: clean, encoding: "utf8",
     });
     const dir = join(home, ".config", "herdr-kessel");
-    const files = existsSync(dir) ? readdirSync(dir) : [];
+    const files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".json")) : [];
     const texts = Object.fromEntries(files.map((f) => [f, readFileSync(join(dir, f), "utf8")]));
     return { code: r.status, stderr: r.stderr, files, read: (f) => texts[f] };
   } finally {
@@ -50,7 +50,7 @@ test("the file is a record the mod reads, with every command intact", () => {
     assert.ok(h.commands[2].startsWith("git commit -F - <<'EOF'\n") && h.commands[2].endsWith("\nEOF"));
     assert.ok(Math.abs(h.at - Date.now()) < 10_000);
     // Nothing left behind but the record.
-    assert.deepEqual(readdirSync(join(home, ".config", "herdr-kessel")), ["t9.json"]);
+    assert.deepEqual(readdirSync(join(home, ".config", "herdr-kessel")).filter((f) => f !== "history"), ["t9.json"]);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
@@ -95,7 +95,7 @@ function runAll(steps) {
       spawnSync(process.execPath, [HOOK], { input: JSON.stringify(input), env: { PATH: process.env.PATH, HOME: home, ...env } });
     }
     const dir = join(home, ".config", "herdr-kessel");
-    return existsSync(dir) ? readdirSync(dir).sort() : [];
+    return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".json")).sort() : [];
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

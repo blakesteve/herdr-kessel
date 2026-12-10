@@ -12,18 +12,28 @@ whole, with its commands numbered, each one a click from the clipboard.
 </p>
 
 - **The toast**, one per agent, stacked, newest in front. Click it to open the
-  overlay; × dismisses it. Its rows copy too.
+  overlay; × dismisses it, and for a few seconds **Dismissed · Undo** takes
+  its place. Its rows copy too.
 - **The overlay**: the app, title, branch and time; whether the agent messaged
   the architect (A) or left a message to paste (B, with Copy); then the
   commands. Click a command to copy it and the next one lights; ↵ copies the
   next; **Copy all** joins them with ` && `. The progress bar eases to its new
   fill on each copy. Esc closes it and keeps the handoff.
+- **Earlier handoffs**: every handoff is kept, so one you dismissed or
+  answered comes back. **Earlier** in the overlay (or **Kessel: earlier
+  handoffs** from the palette) pages back through them, newest first, each as
+  it was, with its copy progress. ← and → page.
+- **Space scenes**: each handoff gets one of four illustrated scenes behind
+  its glass (a nebula, the Maw's black holes, a hyperspace jump, an asteroid
+  run), the same one in the toast, the overlay and history. Nothing in them
+  moves. **Kessel: turn space scenes off** gives plain glass.
 - **Copy is exact**: the command's own text from the agent's message, never
   from the screen. A multi-line command (a heredoc commit message) stays whole.
   Nothing copied ever ends in a newline, so a paste never runs anything until
   you press Enter.
 
-A handoff stays until you dismiss it or send that agent your next message.
+A handoff stays in the toast until you dismiss it or send that agent your
+next message; it stays in earlier handoffs after that.
 A turn the agent starts on its own, such as when a background task finishes,
 leaves it up.
 
@@ -82,6 +92,7 @@ UI font, else Geist.
 | --- | --- | --- |
 | ⌘⇧O (the letter O) | anywhere | Open the newest handoff; again to close it |
 | ↵ | the overlay | Copy the next command |
+| ← → | earlier handoffs | Page to an earlier or later one |
 | Esc | the overlay | Close it; the handoff stays |
 
 ⌘⇧O is free in Herdr's default keys and in scruffyherdr's. To pick another,
@@ -146,8 +157,11 @@ and other languages don't.
   else the tail of the transcript), and when that's a handoff writes
   `~/.config/herdr-kessel/<terminal>.json` atomically: the app, title, summary,
   the A line or B note, the commands, the branch at the session's folder, the
-  model and the time. When you send that agent a message (`UserPromptSubmit`),
-  it removes the file. It always exits 0, and it never blocks Claude.
+  model and the time. It keeps a copy in `~/.config/herdr-kessel/history/`
+  (the newest 50 handoffs, none older than 30 days). When you send that agent
+  a message (`UserPromptSubmit`), it removes the live file; the copy in
+  history stays. It always exits 0, and it never blocks Claude. Everything it
+  writes stays in `~/.config/herdr-kessel/`, never in the clone.
 - **The mod** (`mod/`) watches that folder. Its watcher keeps one toast window
   in the bottom right in step with what should show; the overlay is a dialog.
   A handoff hides once you dismiss it or its file goes. The agent's status in
@@ -201,7 +215,9 @@ kessel's look is made to sit in [scruffyherdr](https://github.com/ball42/scruffy
 JetBrains Mono. kessel doesn't need it. When scruffyherdr is installed, kessel
 reads the scene's tones it publishes in Herdr's shared state (`kit.tones`) and
 takes the scene's warm color for the B accent; without it, kessel's own
-palette stands.
+palette stands. kessel's space scenes are its own, drawn in code, and stay
+inside its cards, so they sit beside scruffyherdr's background rather than
+over it.
 
 ## Remove it
 
@@ -220,7 +236,8 @@ palette stands.
 ## Development
 
 ```sh
-npm test                           # node --test: the parser, the hook, copy, Copy all, the updater
+npm test                           # node --test: the parser, the hook, history and undo, copy, the scenes' contrast, the updater
+node scripts/make-scenes.mjs       # redraw mod/scenes/*.svg from code
 npm run typecheck                  # tsc over the mod, against Herdr's own .d.ts files
 npm run check                      # herdr-app check on the installed mod
 node scripts/check-clipboard.mjs   # in a running Herdr on macOS: every copy, byte for byte
@@ -238,7 +255,16 @@ the overlay, has the mod copy every command and Copy all, and compares
 Open kessel windows don't always pick up a change to the mod (through the
 link, Herdr may not see the save): after changing it, run **Kessel: stop
 watching for handoffs**, close any kessel overlay, and press ⌘⇧O to start
-fresh copies on the new code.
+fresh copies on the new code. Herdr also keeps a scene it has drawn: after
+redrawing the scenes, restart Herdr to see them.
+
+The scenes are SVG files that `scripts/make-scenes.mjs` draws from shapes
+and a seeded random generator, so they're kessel's own art under its MIT
+license. Each card shows its scene under a glass at 76% opacity. The contrast
+test checks every text color, on every layer it's drawn on, against each
+scene's brightest 12 px patch (about a letter's size; a star is smaller), at
+4.5:1 or better. The patches are measured by `scripts/scene-peaks.swift`
+(macOS), and the test fails when a scene changes until it's measured again.
 
 The test fixtures are invented handoffs for a made-up app, laid out as real ones are: A and B, a heredoc commit, a 120-character command, a banner that isn't first, and no banner.
 

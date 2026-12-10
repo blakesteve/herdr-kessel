@@ -16,6 +16,11 @@
       "words": "handoff commands copy"
     },
     {
+      "title": "Kessel: earlier handoffs",
+      "command": "kessel.history",
+      "words": "history past previous dismissed undo back"
+    },
+    {
       "title": "Kessel: stop watching for handoffs",
       "command": "kessel.stop",
       "words": "handoff quit close"
@@ -34,6 +39,16 @@
       "title": "Kessel: turn update checks on",
       "command": "kessel.updates-on",
       "words": "update start checking"
+    },
+    {
+      "title": "Kessel: turn space scenes off",
+      "command": "kessel.scenes-off",
+      "words": "background art plain"
+    },
+    {
+      "title": "Kessel: turn space scenes on",
+      "command": "kessel.scenes-on",
+      "words": "background art nebula"
     }
   ]
 }

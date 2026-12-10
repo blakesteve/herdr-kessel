@@ -16,7 +16,7 @@ export const PALETTE = /** @type {const} @satisfies {Record<string, Hex>} */ ({
   ink: "#ece9f7",
   soft: "#d9d4ea",
   muted: "#a7a1bd",
-  dim: "#8f88a8",
+  dim: "#a39dbb",
   card: "#100e1cf7",
   cardSolid: "#100e1c",
   compact: "#161324f7",

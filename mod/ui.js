@@ -1,10 +1,12 @@
 // @ts-check
 // How the toast and the overlay look: element builders only. The views in
 // main.js hand in the data, the palette and what each click does.
-import { div } from "gpui-kit";
+import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { OVERLAY, TOAST, clock, doneCount, firstLine, initial, messageHeight, plain, summaryLines } from "./data.js";
-import { tileFor } from "./look.js";
+import {
+  GLASS, OVERLAY, SCENE_PX, TOAST, clock, dayLabel, doneCount, firstLine, initial, messageHeight, plain, sceneFor, summaryLines,
+} from "./data.js";
+import { alpha, tileFor } from "./look.js";
 
 /** @typedef {import("./data.js").Handoff} Handoff */
 /** @typedef {import("./data.js").Progress} Progress */
@@ -15,8 +17,24 @@ import { tileFor } from "./look.js";
 /**
  * @typedef {{ flash: string | null, open: (h: Handoff) => void, dismiss: (h: Handoff) => void,
  *   copy: (h: Handoff, i: number, cx: Cx) => void, copyAll: (h: Handoff, cx: Cx) => void,
- *   copyMessage: (h: Handoff, cx: Cx) => void, openUpdate: () => void, dismissUpdate: () => void }} ToastActions
+ *   copyMessage: (h: Handoff, cx: Cx) => void, openUpdate: () => void, dismissUpdate: () => void,
+ *   scenes: boolean, undo: { app: string } | null, undoDismiss: () => void }} ToastActions
  */
+
+/**
+ * A card's backdrop: its handoff's scene, centered and cropped by the card,
+ * under a glass dark enough to read every text color at 4.5:1 or better.
+ * Absolute, so it takes no part in the card's layout; put it first, so the
+ * card's content draws over it. Nothing in it moves.
+ * @param {Handoff} h @param {Palette} p
+ */
+function backdrop(h, p) {
+  return [
+    div().absolute().inset_0().flex().items_center().justify_center()
+      .child(image(`mods/kessel/scenes/${sceneFor(h)}.svg`).flex_none().w(SCENE_PX).h(SCENE_PX)),
+    div().absolute().inset_0().bg(alpha(p.cardSolid, GLASS)),
+  ];
+}
 
 /** Keeps a press on a control from reaching the window under it (a window drags on any press it isn't stopped). */
 /** @template {import("gpui-kit").Element} E @param {E} el @returns {E} */
@@ -44,7 +62,8 @@ function tile(app, size, radius, text) {
 /** "demo-app · demo/branch · done 5:52 PM" */
 /** @param {Handoff} h @param {boolean} withBranch */
 function subline(h, withBranch) {
-  return [h.app, withBranch ? h.branch : null, `done ${clock(h.at)}`].filter(Boolean).join(" · ");
+  const day = dayLabel(h.at, Date.now());
+  return [h.app, withBranch ? h.branch : null, `done ${day ? `${day}, ` : ""}${clock(h.at)}`].filter(Boolean).join(" · ");
 }
 
 /** A command row's number box: its number, or ✓ once copied.
@@ -108,7 +127,19 @@ export function toastStack(list, update, progressOf, p, f, on) {
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .when(Boolean(update), (el) => el.child(updateCard(update, p, on)))
     .children(behind.map((h) => compactToast(h, p, on)))
-    .when(Boolean(front), (el) => el.child(frontToast(front, progressOf(front), p, f, on)));
+    .when(Boolean(front), (el) => el.child(frontToast(front, progressOf(front), p, f, on)))
+    .when(Boolean(on.undo), (el) => el.child(undoCard(on.undo, p, on)));
+}
+
+/** "Dismissed · Undo", in the dismissed toast's place for a few seconds.
+ * @param {{ app: string }} u @param {Palette} p @param {ToastActions} on */
+function undoCard(u, p, on) {
+  return h_flex().id("undo-card").h(TOAST.undo).flex_none().items_center().gap(10)
+    .rounded(14).border(1).border_color(p.edgeQuiet).bg(p.compact).px(14)
+    .child(div().flex_none().text_size(13).font_weight(600).child("Dismissed"))
+    .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(p.muted).child(`${u.app} · it stays in earlier handoffs`))
+    .child(button("undo", div().flex_none().px(12).py(4).rounded(8).bg(p.button).text_size(12.5).font_weight(600)
+      .text_color("#ffffff").hover((s) => s.bg(p.buttonHover)).child("Undo"), () => on.undoDismiss()));
 }
 
 /** The update card: a slim card on top of the stack, click to see the update, × to put it away until a newer one.
@@ -122,7 +153,7 @@ function updateCard(w, p, on) {
     .child(div().flex_none().text_size(13).font_weight(600).child(w.title))
     .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(p.muted).child(w.line))
     .child(button("update-card-x", div().flex_none().size(24).rounded(7).flex().items_center().justify_center()
-      .text_size(13).text_color(p.muted).hover((s) => s.bg(p.hover)).child("×"), () => on.dismissUpdate())),
+      .text_size(13).text_color(p.muted).hover((s) => s.bg(p.hover).text_color(p.soft)).child("×"), () => on.dismissUpdate())),
   () => on.openUpdate());
 }
 
@@ -183,13 +214,14 @@ function compactToast(h, p, on) {
   const kind = h.architect?.kind === "sent" ? "A" : h.architect?.kind === "message" ? "B" : null;
   const words = [plain(h.title), kind, `${n} command${n === 1 ? "" : "s"}`].filter(Boolean).join(" · ");
   return button(`compact-${h.terminal}`, h_flex().h(TOAST.compact).flex_none().items_center().gap(10)
-    .rounded(14).border(1).border_color(p.edgeQuiet).bg(p.compact).px(14)
+    .rounded(14).border(1).border_color(p.edgeQuiet).bg(on.scenes ? p.cardSolid : p.compact).px(14)
     .hover((s) => s.border_color(p.edge))
+    .when(on.scenes, (el) => el.relative().overflow_hidden().children(backdrop(h, p)))
     .child(tile(h.app, 22, 7, 11))
     .child(div().flex_none().text_size(13).font_weight(600).child(h.app))
     .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(p.muted).child(words))
     .child(button(`compact-x-${h.terminal}`, div().flex_none().size(24).rounded(7).flex().items_center().justify_center()
-      .text_size(13).text_color(p.muted).hover((s) => s.bg(p.hover)).child("×"), () => on.dismiss(h))),
+      .text_size(13).text_color(p.muted).hover((s) => s.bg(p.hover).text_color(p.soft)).child("×"), () => on.dismiss(h))),
   () => on.open(h));
 }
 
@@ -204,7 +236,7 @@ function frontToast(h, pr, p, f, on) {
       .child(div().truncate().text_size(14.5).font_weight(600).child(plain(h.title) || h.app))
       .child(div().truncate().text_size(11.5).text_color(p.muted).child(subline(h, false))))
     .child(button(`x-${h.terminal}`, div().flex_none().size(32).rounded(9).bg(p.well).flex().items_center().justify_center()
-      .text_size(15).text_color(p.muted).hover((s) => s.bg(p.hover)).child("×"), () => on.dismiss(h)));
+      .text_size(15).text_color(p.muted).hover((s) => s.bg(p.hover).text_color(p.soft)).child("×"), () => on.dismiss(h)));
 
   const rows = shownRows.map((cmd, i) => {
     const isDone = pr.done.includes(i);
@@ -213,10 +245,11 @@ function frontToast(h, pr, p, f, on) {
     const flash = on.flash === `${h.terminal}:${i}`;
     return button(`row-${h.terminal}-${i}`, h_flex().h(TOAST.row).flex_none().items_center().gap(10).rounded(10).border(1)
       .border_color(isNext ? p.accent : p.rowEdge).bg(isNext ? p.accentWash : p.row).px(10)
-      .hover((s) => s.bg(p.hover))
+      // Hover shows on the border: the row keeps the background its text is checked against.
+      .hover((s) => s.border_color(p.accent))
       .child(numberBox(p, i, isDone, isNext, 20, 6, 10.5))
       .child(div().flex_1().min_w(0).truncate().font_family(f.mono).text_size(12).text_color(isDone ? p.dim : p.ink).child(line.text))
-      .when(line.more > 0, (el) => el.child(div().flex_none().text_size(11).text_color(p.dim).child(`+${line.more} lines`)))
+      .when(line.more > 0, (el) => el.child(div().flex_none().text_size(11).text_color(isNext ? p.soft : p.dim).child(`+${line.more} lines`)))
       .when(flash, (el) => el.child(div().flex_none().text_size(11.5).font_weight(600).text_color(p.good).child("copied"))),
     (_e, cx) => on.copy(h, i, cx));
   });
@@ -230,7 +263,9 @@ function frontToast(h, pr, p, f, on) {
       .border_color("#ffffff1a").flex().items_center().justify_center().text_size(12.5).text_color(p.soft)
       .hover((s) => s.bg(p.hover)).child("Open ⤢"), () => on.open(h)));
 
-  return button(`front-${h.terminal}`, div().flex_none().rounded(18).border(1).border_color(p.edge).bg(p.card).p(TOAST.pad)
+  return button(`front-${h.terminal}`, div().flex_none().rounded(18).border(1).border_color(p.edge)
+    .bg(on.scenes ? p.cardSolid : p.card).p(TOAST.pad)
+    .when(on.scenes, (el) => el.relative().overflow_hidden().children(backdrop(h, p)))
     .child(v_flex().gap(TOAST.gap)
       .child(header)
       .child(architectStrip(h, p, f, on.flash === `${h.terminal}:msg`, (_e, cx) => on.copyMessage(h, cx)))
@@ -264,6 +299,29 @@ function progressFill(pct, width, p) {
   return MOTION.on ? fill.transition("width", BAR_EASE) : fill;
 }
 
+/**
+ * @typedef {{ index: number, count: number, earlier: (cx: Cx) => void, later: (cx: Cx) => void, back: (() => void) | null }} Pager
+ *   paging through history: `index` 0 is the newest
+ */
+
+/** The history pager: ‹ Earlier · 3 of 27 · Later ›, and a way back to what's waiting.
+ * @param {Pager} pg @param {Palette} p */
+function pagerRow(pg, p) {
+  /** @param {string} id @param {string} words @param {boolean} on @param {(cx: Cx) => void} go */
+  const step = (id, words, on, go) => on
+    ? button(id, div().flex_none().px(10).py(4).rounded(8).border(1).border_color(p.edgeQuiet).bg(p.well)
+      .text_size(12).font_weight(600).text_color(p.soft).hover((st) => st.bg(p.hover)).child(words), (_e, cx) => go(cx))
+    : div().flex_none().px(10).py(4).rounded(8).border(1).border_color(p.edgeQuiet).text_size(12).text_color(p.dim).child(words);
+  return h_flex().h(OVERLAY.others).flex_none().items_center().gap(8)
+    .child(div().flex_none().text_size(11.5).font_weight(600).text_color(p.muted).child("EARLIER HANDOFFS"))
+    .child(step("page-earlier", "‹ Earlier", pg.index < pg.count - 1, pg.earlier))
+    .child(div().flex_none().text_size(12).text_color(p.soft).child(`${pg.index + 1} of ${pg.count}`))
+    .child(step("page-later", "Later ›", pg.index > 0, pg.later))
+    .child(div().flex_1())
+    .when(Boolean(pg.back), (el) => el.child(button("page-back", div().flex_none().px(10).py(4).rounded(8)
+      .text_size(12).text_color(p.dim).hover((st) => st.bg(p.hover).text_color(p.soft)).child("Back to waiting"), () => pg.back())));
+}
+
 /** A small uppercase section label.
  * @param {Palette} p @param {string | null} lead @param {import("gpui-kit").Color | null} leadColor
  * @param {string} words @param {string | null} right */
@@ -289,7 +347,8 @@ function kbd(p, text) {
  * @param {Palette} p
  * @param {Fonts} f
  * @param {{ flash: string | null, height: number | null, barWidth: number, copy: (i: number, cx: Cx) => void, copyAll: (cx: Cx) => void,
- *   copyMessage: (cx: Cx) => void, pick: (h: Handoff, cx: Cx) => void, dismiss: () => void }} on
+ *   copyMessage: (cx: Cx) => void, pick: (h: Handoff, cx: Cx) => void, dismiss: () => void,
+ *   scenes: boolean, live: boolean, earlierCount: number, openHistory: () => void, pager: Pager | null }} on
  */
 export function overlayCard(h, others, pr, p, f, on) {
   const O = OVERLAY;
@@ -298,8 +357,12 @@ export function overlayCard(h, others, pr, p, f, on) {
   if (!h) {
     return card.justify_center().items_center()
       .child(div().text_size(15).font_weight(600).child("No handoffs waiting"))
-      .child(div().text_size(12.5).text_color(p.muted).child("An agent's handoff shows here when its last message starts with the HANDOFF banner."));
+      .child(div().text_size(12.5).text_color(p.muted).child("An agent's handoff shows here when its last message starts with the HANDOFF banner."))
+      .when(on.earlierCount > 0, (el) => el.child(button("earlier", div().mt(6).px(14).py(7).rounded(10).border(1)
+        .border_color(p.edge).text_size(12.5).font_weight(600).text_color(p.soft).hover((st) => st.bg(p.hover))
+        .child(`Earlier handoffs · ${on.earlierCount}`), () => on.openHistory())));
   }
+  if (on.scenes) card.relative().overflow_hidden().children(backdrop(h, p));
   const n = h.commands.length;
   const done = doneCount(pr, n);
 
@@ -310,8 +373,10 @@ export function overlayCard(h, others, pr, p, f, on) {
       .child(div().truncate().text_size(12).text_color(p.muted).child(subline(h, true))))
     .when(Boolean(h.model), (el) => el.child(div().flex_none().px(9).py(3).rounded(999).bg(p.chip)
       .text_size(11).font_weight(600).text_color(p.chipInk).child(h.model)))
-    .child(button("dismiss", div().flex_none().px(10).py(4).rounded(8).text_size(12).text_color(p.dim)
-      .hover((s) => s.bg(p.hover).text_color(p.soft)).child("Dismiss"), () => on.dismiss()));
+    .when(!on.pager && on.earlierCount > 1, (el) => el.child(button("earlier", div().flex_none().px(10).py(4).rounded(8)
+      .text_size(12).text_color(p.dim).hover((s) => s.bg(p.hover).text_color(p.soft)).child("Earlier"), () => on.openHistory())))
+    .when(on.live, (el) => el.child(button("dismiss", div().flex_none().px(10).py(4).rounded(8).text_size(12).text_color(p.dim)
+      .hover((s) => s.bg(p.hover).text_color(p.soft)).child("Dismiss"), () => on.dismiss())));
 
   const head = v_flex().flex_none().gap(10).child(header);
   const s = summaryLines(h);
@@ -319,7 +384,8 @@ export function overlayCard(h, others, pr, p, f, on) {
 
   const body = v_flex().flex_1().min_h(0).gap(O.gap);
 
-  if (others.length) {
+  if (on.pager) card.child(pagerRow(on.pager, p));
+  else if (others.length) {
     card.child(h_flex().h(O.others).flex_none().items_center().gap(8)
       .child(div().text_size(11.5).text_color(p.dim).child("Also waiting:"))
       .children(others.map((o) => button(`other-${o.terminal}`, h_flex().flex_none().items_center().gap(6).px(8).py(4).rounded(8)
@@ -357,11 +423,11 @@ export function overlayCard(h, others, pr, p, f, on) {
       const tag = on.flash === `cmd:${i}` ? "copied" : isDone ? "copied" : isNext ? "copy" : "";
       return button(`cmd-${i}`, h_flex().h(O.row).flex_none().items_center().gap(12).rounded(12).border(1)
         .border_color(isNext ? p.accent : p.rowEdge).bg(isNext ? p.accentWash : p.row).px(12)
-        .hover((st) => st.bg(isNext ? p.accentWash : p.hover).border_color(p.accent))
+        .hover((st) => st.border_color(p.accent))
         .tooltip(cmd)
         .child(numberBox(p, i, isDone, isNext, 22, 7, 11))
         .child(div().flex_1().min_w(0).truncate().font_family(f.mono).text_size(12.5).text_color(isDone ? p.dim : p.ink).child(line.text))
-        .when(line.more > 0, (el) => el.child(div().flex_none().text_size(11).text_color(p.dim).child(`+${line.more} lines`)))
+        .when(line.more > 0, (el) => el.child(div().flex_none().text_size(11).text_color(isNext ? p.soft : p.dim).child(`+${line.more} lines`)))
         .child(div().flex_none().w(44).text_size(11.5).font_weight(600).text_color(isDone || tag === "copied" ? p.good : p.accentInk).child(tag)),
       (_e, cx) => on.copy(i, cx));
     });
@@ -382,6 +448,8 @@ export function overlayCard(h, others, pr, p, f, on) {
         .child(allDone ? `Copied all ${n} ✓` : `Copy all ${n}`), (_e, cx) => on.copyAll(cx)))
       .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(p.dim).child("joined with && · no newline, so nothing runs until you press Enter")))
     .when(n === 0, (el) => el.child(div().flex_1()))
-    .child(h_flex().flex_none().gap(6).child(kbd(p, "↵ copy next")).child(kbd(p, "⎋ later"))));
+    .child(h_flex().flex_none().gap(6).child(kbd(p, "↵ copy next"))
+      .when(Boolean(on.pager), (el) => el.child(kbd(p, "← → page")))
+      .child(kbd(p, "⎋ later"))));
   return card;
 }
