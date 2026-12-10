@@ -10,15 +10,19 @@
 //   reopens it on every start. It watches ~/.config/herdr-kessel and keeps
 //   the toast window in step.
 // - "toast": the toast window, bottom right, opened and sized by the watcher.
-// - "overlay": the overlay dialog for one handoff.
+// - "overlay": the overlay dialog for one handoff, or for paging back
+//   through earlier ones (props.history).
 // - "update": the update dialog (update.js decides, updater.js runs git).
 import { View, div } from "gpui-kit";
 import {
   checking, closeOverlay, exec, fonts, home, nextCommand, openOverlay, props, run, settings, shared, theme, watchFolder,
 } from "herdr";
-import { OVERLAY, chain, copyText, overlayHeight, shownKey, toastFrame, toastHeight } from "./data.js";
+import { OVERLAY, chain, copyText, handoffId, overlayHeight, shownKey, toastFrame, toastHeight } from "./data.js";
 import { fontsFor, palette } from "./look.js";
-import { dismiss, folder, loadAll, loadOne, markAllCopied, markCopied, progress, slim, visible } from "./store.js";
+import {
+  dismiss, folder, loadAll, loadHistory, loadOne, markAllCopied, markCopied, pendingUndo, progress, scenesOn, setScenes, slim,
+  undoDismiss, visible,
+} from "./store.js";
 import { MOTION, overlayCard, toastStack, updateDialog, updateDialogSize } from "./ui.js";
 import { cardWords, dialogWords } from "./update.js";
 import {
@@ -139,6 +143,27 @@ export function openFor(h, others) {
   return id;
 }
 
+/**
+ * Opens the overlay paging through `list` (every handoff, newest first) at
+ * the one with id `at`, or the newest. It opens as tall as the tallest of
+ * them, so paging never has to reopen it.
+ * @param {Handoff[]} list
+ * @param {string | null} [id]
+ */
+export function openHistory(list, id = null) {
+  const z = zoom();
+  const vp = viewport();
+  const natural = list.reduce((m, h) => Math.max(m, overlayHeight(h, 1)), 180);
+  if (open.id) closeOverlay(open.id);
+  open.id = openOverlay({
+    mod: "kessel", kind: "dialog", frame: "none",
+    width: Math.min(OVERLAY.width * z, vp.width - 32),
+    height: Math.min(natural * z, vp.height * 0.9),
+    props: { role: "overlay", history: true, id: id ?? (list[0] ? handoffId(list[0]) : null) },
+  });
+  return open.id;
+}
+
 /** Copies `text` and flashes `key` on `view` for a moment.
  * @param {{ flash: string | null }} view @param {string} key @param {string} text
  * @param {import("gpui-kit").Context} cx */
@@ -217,6 +242,8 @@ export default class Kessel extends View {
           this.records = await loadAll();
         } else {
           for (const p of changed) {
+            // macOS watches recursively: history/ files aren't live handoffs.
+            if (!p.startsWith(`${folder()}/`) || p.slice(folder().length + 1).includes("/")) continue;
             const m = /\/([A-Za-z0-9_-]+)\.json$/.exec(p);
             if (!m) continue;
             const h = await loadOne(p);
@@ -253,6 +280,10 @@ export default class Kessel extends View {
           closeOverlay(props().overlay);
         } else if (c === "update") {
           openUpdate({ checkNow: true });
+        } else if (c === "history") {
+          openHistory(await loadHistory(this.records));
+        } else if (c === "scenes-off" || c === "scenes-on") {
+          setScenes(c === "scenes-on");
         } else if (c === "updates-off" || c === "updates-on") {
           setChecks(c === "updates-on");
           this.sync();
@@ -266,18 +297,21 @@ export default class Kessel extends View {
   sync() {
     const list = visible(this.records);
     const update = updateCard();
+    // A dismissal's Undo, while it lasts and its handoff is still here to bring back.
+    const u = pendingUndo();
+    const undo = u && this.records.get(u.terminal)?.at === u.at ? { app: u.app } : null;
     const vp = viewport();
     const z = zoom();
-    const key = `${shownKey(list)}|${update ? updateKey(lastChecked()?.result ?? null) : ""}|${vp.width}x${vp.height}|${z}`;
+    const key = `${shownKey(list)}|${update ? updateKey(lastChecked()?.result ?? null) : ""}|${undo ? `${u.terminal}@${u.at}` : ""}|${vp.width}x${vp.height}|${z}`;
     if (key === this.toastKey) return;
     this.toastKey = key;
     if (this.toast) closeOverlay(this.toast);
     this.toast = null;
-    if (!list.length && !update) return;
-    const frame = toastFrame(vp, toastHeight(list, Boolean(update)), z);
+    if (!list.length && !update && !undo) return;
+    const frame = toastFrame(vp, toastHeight(list, Boolean(update), Boolean(undo)), z);
     this.toast = openOverlay({
       mod: "kessel", kind: "window", frame: "none", width: frame.width, height: frame.height, at: frame.at,
-      props: { role: "toast", list: list.slice(0, 4).map(slim), update },
+      props: { role: "toast", list: list.slice(0, 4).map(slim), update, undo },
     });
   }
 
@@ -294,11 +328,18 @@ export default class Kessel extends View {
   /** @param {Cx} cx */
   initOverlay(cx) {
     this.terminal = props()?.terminal ?? null;
+    /** @type {boolean} paging through history rather than showing what waits */
+    this.paging = Boolean(props()?.history);
+    /** @type {string | null} the id of the handoff shown while paging */
+    this.pageId = props()?.id ?? null;
+    /** @type {Handoff[]} every handoff kessel keeps, newest first */
+    this.history = [];
     this.focus = cx.focus_handle();
     this.focus.focus();
     if (checking()) return;
     cx.spawn(async (acx) => {
       this.records = await loadAll();
+      this.history = await loadHistory(this.records);
       acx.notify();
     });
     cx.spawn(async () => { await readMotion(); });
@@ -322,9 +363,24 @@ export default class Kessel extends View {
 
   /** The handoff the overlay shows: the one asked for, else the newest. */
   current() {
+    if (this.paging) {
+      const i = Math.max(0, this.history.findIndex((x) => handoffId(x) === this.pageId));
+      return { h: this.history[i] ?? null, others: /** @type {Handoff[]} */ ([]), index: i };
+    }
     const list = visible(this.records);
     const h = (this.terminal && this.records.get(this.terminal)) || list[0] || null;
     return { h, others: list.filter((o) => o !== h) };
+  }
+
+  /** Pages `by` handoffs: +1 is earlier, -1 later. @param {number} by @param {Cx} cx */
+  page(by, cx) {
+    if (!this.paging) return;
+    const { index } = this.current();
+    const next = this.history[index + by];
+    if (!next) return;
+    this.pageId = handoffId(next);
+    this.flash = null;
+    cx.notify();
   }
 
   /** @param {Handoff} h @param {number} i @param {Cx} cx */
@@ -438,8 +494,12 @@ export default class Kessel extends View {
       /** @type {Handoff[]} */
       const list = props()?.list ?? [];
       const update = props()?.update ?? null;
-      if (!list.length && !update) return div().size(2);
+      const undo = props()?.undo ?? null;
+      if (!list.length && !update && !undo) return div().size(2);
       return toastStack(list, update, progress, p, f, {
+        scenes: scenesOn(),
+        undo,
+        undoDismiss: () => undoDismiss(),
         openUpdate: () => openUpdate(),
         dismissUpdate: () => dismissCard(lastChecked()?.result ?? null),
         flash: this.flash,
@@ -452,9 +512,22 @@ export default class Kessel extends View {
         },
       });
     }
-    const { h, others } = this.current();
+    const cur = this.current();
+    const { h, others } = cur;
     const pr = h ? progress(h) : null;
+    const waiting = visible(this.records);
     const card = overlayCard(h, others, pr, p, f, {
+      scenes: scenesOn(),
+      live: Boolean(h) && waiting.some((w) => handoffId(w) === handoffId(h)),
+      earlierCount: this.history.length,
+      openHistory: () => openHistory(this.history, h ? handoffId(h) : null),
+      pager: this.paging ? {
+        index: cur.index ?? 0,
+        count: this.history.length,
+        earlier: (cx2) => this.page(1, cx2),
+        later: (cx2) => this.page(-1, cx2),
+        back: waiting.length ? () => openFor(waiting[0], waiting.slice(1)) : null,
+      } : null,
       flash: this.flash,
       height: null,
       barWidth: barWidth(),
@@ -469,6 +542,8 @@ export default class Kessel extends View {
     return div().id("kessel-overlay").size_full().track_focus(this.focus)
       .on_key_down((e, cx2) => {
         if (e.keystroke === "enter") this.copyNext(cx2);
+        else if (e.keystroke === "left") this.page(1, cx2);
+        else if (e.keystroke === "right") this.page(-1, cx2);
       })
       .child(card);
   }

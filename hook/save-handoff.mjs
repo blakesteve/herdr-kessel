@@ -3,8 +3,11 @@
 // - Stop: when an agent's last message is a handoff, save it to
 //   ~/.config/herdr-kessel/<terminal>.json atomically. A message without the
 //   HANDOFF banner writes nothing.
+//   Every handoff is also kept in ~/.config/herdr-kessel/history/, named
+//   <at>-<terminal>.json: the newest HISTORY_MAX, none older than HISTORY_DAYS.
 // - UserPromptSubmit: someone sent the agent its next message, so its
-//   handoff is done with: remove the file, and the toast goes.
+//   handoff is done with: remove the live file, and the toast goes. Its
+//   copy in history stays.
 // A turn that starts any other way (a background task finishing, a subagent)
 // leaves the handoff alone. Outside Herdr (no HC_TERMINAL_ID) it leaves at
 // once. It never blocks Claude: every path exits 0.
@@ -16,6 +19,9 @@ import { lastAssistantText, lastModel, parseHandoff } from "./parse.mjs";
 
 const TAIL_BYTES = 512 * 1024;
 const WEEK_MS = 7 * 24 * 3600 * 1000;
+/** How many past handoffs history keeps, and for how long. */
+export const HISTORY_MAX = 50;
+export const HISTORY_DAYS = 30;
 /** The schema of the file this writes; the mod skips any other. */
 export const VERSION = 1;
 
@@ -111,6 +117,32 @@ export function record(input, terminal, now) {
   };
 }
 
+/** A handoff's file name in history: sorts by time, and says whose it is.
+ * @param {{ at: number, terminal: string }} data */
+export function historyName(data) {
+  return `${String(data.at).padStart(15, "0")}-${data.terminal}.json`;
+}
+
+/**
+ * The history files to delete: past the newest HISTORY_MAX, or older than
+ * HISTORY_DAYS. Judged by name alone, so it needs no stat. Files that aren't
+ * history (a temporary file mid-write) are left alone.
+ * @param {string[]} names @param {number} now
+ */
+export function historyToPrune(names, now) {
+  const oldest = now - HISTORY_DAYS * 24 * 3600 * 1000;
+  const kept = names.filter((n) => /^\d{15}-[A-Za-z0-9_-]+\.json$/.test(n)).sort().reverse();
+  return kept.filter((n, i) => i >= HISTORY_MAX || Number(n.slice(0, 15)) < oldest);
+}
+
+/** Saves `data` in history and prunes it. @param {string} dir kessel's folder @param {any} data */
+export function keepInHistory(dir, data) {
+  const hist = join(dir, "history");
+  mkdirSync(hist, { recursive: true });
+  writeAtomic(join(hist, historyName(data)), data);
+  for (const n of historyToPrune(readdirSync(hist), data.at)) rmSync(join(hist, n), { force: true });
+}
+
 /** Writes `data` to `file` by a temporary file and a rename, so a reader never sees half of it. */
 export function writeAtomic(file, data) {
   const tmp = `${file}.${process.pid}.tmp`;
@@ -134,6 +166,11 @@ function main() {
   if (!data) return;
   mkdirSync(dir, { recursive: true });
   writeAtomic(join(dir, `${terminal}.json`), data);
+  try {
+    keepInHistory(dir, data);
+  } catch {
+    // the toast still shows; history misses this one
+  }
   try {
     cleanStale(dir, `${terminal}.json`);
   } catch {

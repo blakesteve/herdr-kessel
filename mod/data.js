@@ -15,7 +15,20 @@ export const VERSION = 1;
  * }} Handoff
  * @typedef {Record<string, number>} Dismissed terminal to the `at` of the handoff dismissed
  * @typedef {{ at: number, next: number, done: number[] }} Progress
+ * @typedef {{ terminal: string, at: number, app: string, prev: number | null, until: number }} Undo
+ *   the last dismissal, undoable until `until`: `prev` is what Dismissed held for the terminal before
  */
+
+/** How long "Dismissed · Undo" stays in the toast's place. */
+export const UNDO_MS = 6000;
+/** How many handoffs' copy progress kessel keeps (history keeps 50). */
+export const PROGRESS_KEEP = 60;
+
+/** A handoff's id: its agent and when it handed off. Unique, and the same in history.
+ * @param {{ terminal: string, at: number }} h */
+export function handoffId(h) {
+  return `${h.terminal}@${h.at}`;
+}
 
 /**
  * What a Copy puts on the clipboard: the command exactly as the agent wrote
@@ -113,8 +126,91 @@ export function shownKey(list) {
  * @returns {Progress}
  */
 export function progressOf(all, h) {
-  const p = all?.[h.terminal];
+  // By id since history; a handoff copied before that is under its terminal.
+  const p = all?.[handoffId(h)] ?? all?.[h.terminal];
   return p && p.at === h.at ? p : { at: h.at, next: 0, done: [] };
+}
+
+/**
+ * Every handoff's progress with `h`'s set to `p`, keyed by id, so an earlier
+ * handoff keeps its own. Only the newest PROGRESS_KEEP are kept.
+ * @param {Record<string, Progress> | null | undefined} all
+ * @param {Handoff} h
+ * @param {Progress} p
+ * @returns {Record<string, Progress>}
+ */
+export function withProgress(all, h, p) {
+  /** @type {Record<string, Progress>} */
+  const byId = {};
+  // Progress saved before history sits under its terminal: move it to its id.
+  for (const [k, v] of Object.entries(all ?? {})) {
+    if (v && typeof v.at === "number") byId[k.includes("@") ? k : handoffId({ terminal: k, at: v.at })] = v;
+  }
+  byId[handoffId(h)] = p;
+  const entries = Object.entries(byId)
+    .sort((a, b) => b[1].at - a[1].at)
+    .slice(0, PROGRESS_KEEP);
+  return Object.fromEntries(entries);
+}
+
+/**
+ * Dismissing `h`: the new Dismissed, and the Undo that puts it back.
+ * @param {Dismissed | null | undefined} dismissed
+ * @param {Handoff} h
+ * @param {number} now
+ * @returns {{ dismissed: Dismissed, undo: Undo }}
+ */
+export function dismissWith(dismissed, h, now) {
+  const prev = dismissed?.[h.terminal];
+  return {
+    dismissed: { ...(dismissed ?? {}), [h.terminal]: h.at },
+    undo: { terminal: h.terminal, at: h.at, app: h.app, prev: typeof prev === "number" ? prev : null, until: now + UNDO_MS },
+  };
+}
+
+/**
+ * Undoing a dismissal: Dismissed as it was before, or unchanged when the
+ * undo has run out or a later dismissal of the same agent replaced it.
+ * @param {Dismissed | null | undefined} dismissed
+ * @param {Undo | null | undefined} undo
+ * @param {number} now
+ * @returns {Dismissed}
+ */
+export function undoWith(dismissed, undo, now) {
+  const d = { ...(dismissed ?? {}) };
+  if (!liveUndo(undo, now) || d[undo.terminal] !== undo.at) return d;
+  if (undo.prev == null) delete d[undo.terminal];
+  else d[undo.terminal] = undo.prev;
+  return d;
+}
+
+/** Whether `undo` is still offered.
+ * @param {Undo | null | undefined} undo @param {number} now
+ * @returns {undo is Undo} */
+export function liveUndo(undo, now) {
+  return Boolean(undo) && typeof undo.until === "number" && undo.until > now && typeof undo.terminal === "string";
+}
+
+/**
+ * Every handoff kessel knows, newest first, each once: history, and the live
+ * files (a handoff saved before history existed is only there).
+ * @param {Handoff[]} history
+ * @param {Iterable<Handoff>} live
+ */
+export function allHandoffs(history, live) {
+  const byId = new Map();
+  for (const h of [...live, ...history]) if (!byId.has(handoffId(h))) byId.set(handoffId(h), h);
+  return [...byId.values()].sort((a, b) => b.at - a.at);
+}
+
+/** "Tue Dec 9", for a handoff from before today; null for today's.
+ * @param {number} at @param {number} now */
+export function dayLabel(at, now) {
+  const d = new Date(at), n = new Date(now);
+  if (d.toDateString() === n.toDateString()) return null;
+  const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  return `${days[d.getDay()]} ${months[d.getMonth()]} ${d.getDate()}`;
 }
 
 /**
@@ -190,6 +286,7 @@ export const TOAST = {
   compact: 44,
   compactGap: 10,
   compacts: 3,
+  undo: 44,
 };
 
 /** The front toast's height for `h`.
@@ -205,13 +302,18 @@ export function frontHeight(h) {
 }
 
 /** The whole toast window's height: the front card, up to three compact ones
- * behind it, and the update card on top while an update waits.
- * @param {Handoff[]} list @param {boolean} [update] */
-export function toastHeight(list, update = false) {
-  const card = update ? TOAST.compact : 0;
-  if (!list.length) return card;
-  const behind = Math.min(list.length - 1, TOAST.compacts);
-  return frontHeight(list[0]) + behind * (TOAST.compact + TOAST.compactGap) + (update ? card + TOAST.compactGap : 0);
+ * behind it, the update card on top while an update waits, and "Dismissed ·
+ * Undo" at the bottom for a few seconds after a dismissal.
+ * @param {Handoff[]} list @param {boolean} [update] @param {boolean} [undo] */
+export function toastHeight(list, update = false, undo = false) {
+  const parts = [];
+  if (update) parts.push(TOAST.compact);
+  if (list.length) {
+    for (let i = 0; i < Math.min(list.length - 1, TOAST.compacts); i++) parts.push(TOAST.compact);
+    parts.push(frontHeight(list[0]));
+  }
+  if (undo) parts.push(TOAST.undo);
+  return parts.reduce((a, b) => a + b, 0) + Math.max(0, parts.length - 1) * TOAST.compactGap;
 }
 
 /**
@@ -252,6 +354,26 @@ export const OVERLAY = {
   footer: 44,
   others: 30,
 };
+
+/** The scenes behind the cards, drawn by scripts/make-scenes.mjs into mod/scenes/. */
+export const SCENES = /** @type {const} */ (["nebula", "maw", "hyperspace", "asteroids"]);
+/** Each scene is a square this many px; the cards center it and crop the rest. */
+export const SCENE_PX = 960;
+/**
+ * How opaque the glass over a scene is. 0.76 keeps every text color at 4.5:1
+ * or better over the brightest glyph-sized (12 px) patch of every scene:
+ * see test/scenes.test.mjs and scripts/scene-peaks.swift.
+ */
+export const GLASS = 0.76;
+
+/** The scene for a handoff: one per handoff, the same in the toast, the overlay and history.
+ * @param {{ terminal: string, at: number }} h */
+export function sceneFor(h) {
+  let x = 2166136261;
+  for (const ch of handoffId(h)) x = Math.imul(x ^ ch.codePointAt(0), 16777619) >>> 0;
+  x = Math.imul(x ^ (x >>> 16), 0x45d9f3b) >>> 0; // FNV's low bits alone repeat: mix the high ones in
+  return SCENES[((x ^ (x >>> 16)) >>> 0) % SCENES.length];
+}
 
 /** Rough wrapped line count for `text` in a box `width` px wide at ~`charPx` per character.
  * @param {string} text
