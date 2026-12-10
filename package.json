@@ -1,0 +1,12 @@
+{
+  "name": "herdr-kessel",
+  "private": true,
+  "type": "module",
+  "description": "A Herdr mod and Claude Code hook: a toast when an agent hands off, opening into its commands.",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test 'test/*.test.mjs'",
+    "check": "herdr-app check ~/.config/herdr-app/mods/kessel",
+    "typecheck": "npx --yes -p typescript@5.6.3 tsc -p ~/.config/herdr-app/mods/kessel/jsconfig.json"
+  }
+}
