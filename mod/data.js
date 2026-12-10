@@ -10,11 +10,13 @@ export const VERSION = 1;
  * @typedef {{ kind: "sent", line: string } | { kind: "message", text: string }} Architect
  * @typedef {{
  *   v: number, terminal: string, at: number, app: string, title: string, summary: string,
- *   architect: Architect | null, commands: string[], after: string,
+ *   architect: Architect | null, commands: string[], waits?: Wait[], after: string,
  *   cwd: string | null, branch: string | null, model: string | null,
  * }} Handoff
  * @typedef {Record<string, number>} Dismissed terminal to the `at` of the handoff dismissed
- * @typedef {{ at: number, next: number, done: number[] }} Progress
+ * @typedef {{ after: number, text: string }} Wait a stop after command `after`, before the next
+ * @typedef {{ at: number, next: number, done: number[], seen?: number[] }} Progress
+ *   `seen`: the waits (by `after`) ↵ has stopped at, so the next ↵ goes past
  * @typedef {{ terminal: string, at: number, app: string, prev: number | null, until: number }} Undo
  *   the last dismissal, undoable until `until`: `prev` is what Dismissed held for the terminal before
  */
@@ -222,7 +224,124 @@ export function dayLabel(at, now) {
  */
 export function afterCopy(p, i, count) {
   const done = p.done.includes(i) ? p.done : [...p.done, i].sort((a, b) => a - b);
-  return { at: p.at, next: Math.min(i + 1, count), done };
+  // A click copies whatever it's on; ↵ still stops at a wait it reaches.
+  return { ...p, next: Math.min(i + 1, count), done };
+}
+
+/**
+ * A handoff's waits, checked: each after a command and before another, in
+ * order, once per gap. A record from before waits has none.
+ * @param {Handoff} h
+ * @returns {Wait[]}
+ */
+export function waitsOf(h) {
+  const n = h.commands.length;
+  const seen = new Set();
+  return (Array.isArray(h.waits) ? h.waits : [])
+    .filter((w) => w && Number.isInteger(w.after) && w.after >= 0 && w.after < n - 1 && typeof w.text === "string"
+      && !seen.has(w.after) && seen.add(w.after))
+    .sort((a, b) => a.after - b.after);
+}
+
+/** The wait just before command `i`, or null. @param {Handoff} h @param {number} i */
+export function waitBefore(h, i) {
+  return waitsOf(h).find((w) => w.after === i - 1) ?? null;
+}
+
+/**
+ * The stretch of commands, between waits, that holds command `i`: the
+ * first and last index. Past the end, the last stretch.
+ * @param {Handoff} h @param {number} i
+ */
+export function stretchOf(h, i) {
+  const n = h.commands.length;
+  const at = Math.max(0, Math.min(i, n - 1));
+  let start = 0;
+  let end = n - 1;
+  for (const w of waitsOf(h)) {
+    if (w.after < at) start = w.after + 1;
+    else { end = w.after; break; }
+  }
+  return { start, end };
+}
+
+/** The first command not copied yet: where Copy all and ↵ go next. `count` when all are.
+ * @param {Progress} p @param {number} count */
+export function firstUndone(p, count) {
+  // The one after the last copy, when it's still to do; else the first gap.
+  if (p.next < count && !p.done.includes(p.next)) return p.next;
+  for (let i = 0; i < count; i++) if (!p.done.includes(i)) return i;
+  return count;
+}
+
+/**
+ * What Copy all does now: the commands not yet copied in the stretch the
+ * next one is in, never past a wait, so nothing already run runs again. Its
+ * label says how far it goes. Once every command is copied it copies nothing.
+ * @param {Handoff} h @param {Progress} p
+ * @returns {{ indices: number[], start: number, end: number, label: string }}
+ */
+export function copyAllPlan(h, p) {
+  const n = h.commands.length;
+  const at = firstUndone(p, n);
+  if (at >= n) return { indices: [], start: n, end: n - 1, label: `Copied all ${n} ✓` };
+  const { start, end } = stretchOf(h, at);
+  const indices = [];
+  for (let i = at; i <= end; i++) if (!p.done.includes(i)) indices.push(i);
+  const k = indices.length;
+  let label;
+  if (end < n - 1) label = `Copy ${k}, to the wait`;
+  else if (start > 0) label = `Copy ${k}, after the wait`;
+  else label = k === n ? `Copy all ${n}` : `Copy the ${k} left`;
+  return { indices, start, end, label };
+}
+
+/**
+ * Progress after Copy all copied `indices` (in order): they're done, the
+ * next is the one after the last, and the wait before them is past.
+ * @param {Progress} p @param {number[]} indices @param {number} count
+ * @returns {Progress}
+ */
+export function afterCopyMany(p, indices, count) {
+  if (!indices.length) return p;
+  const done = [...new Set([...p.done, ...indices])].sort((a, b) => a - b);
+  const seen = new Set(p.seen ?? []);
+  if (indices[0] > 0) seen.add(indices[0] - 1);
+  return { at: p.at, next: Math.min(indices[indices.length - 1] + 1, count), done, seen: [...seen].sort((a, b) => a - b) };
+}
+
+/**
+ * What ↵ does now: copy the next command not yet copied, or, the first time
+ * that one sits after a wait, stop there and show the wait.
+ * @param {Handoff} h @param {Progress} p
+ * @returns {{ kind: "copy", i: number } | { kind: "hold", wait: Wait } | { kind: "done" }}
+ */
+export function nextStep(h, p) {
+  const i = firstUndone(p, h.commands.length);
+  if (i >= h.commands.length) return { kind: "done" };
+  const w = waitBefore(h, i);
+  if (w && !(p.seen ?? []).includes(w.after)) return { kind: "hold", wait: w };
+  return { kind: "copy", i };
+}
+
+/** Progress once ↵ has stopped at `w`. @param {Progress} p @param {Wait} w @returns {Progress} */
+export function afterHold(p, w) {
+  return { ...p, seen: [...new Set([...(p.seen ?? []), w.after])].sort((a, b) => a - b) };
+}
+
+/** The wait the handoff's next command sits after, or null: what the toast says it waits on.
+ * @param {Handoff} h @param {Progress} p */
+export function waitingOn(h, p) {
+  const i = firstUndone(p, h.commands.length);
+  return i < h.commands.length ? waitBefore(h, i) : null;
+}
+
+/** A wait's text cut to its first clause, for a short line: "CI green on the PR".
+ * @param {string} text */
+export function waitShort(text) {
+  const t = String(text ?? "").trim().replace(/[.]$/, "");
+  const m = /^(.+?)(?:[,;:(]| then | and then | - )/.exec(t);
+  return (m ? m[1] : t).trim();
 }
 
 /** Progress after Copy all: every command done.
@@ -350,6 +469,7 @@ export const OVERLAY = {
   bar: 3,
   row: 44,
   rowGap: 8,
+  wait: 36,
   after: 18,
   footer: 44,
   others: 30,
@@ -411,6 +531,7 @@ export function overlayHeight(h, others = 0) {
   if (h.architect?.kind === "message") y += O.gap + O.label + O.labelGap + messageHeight(h.architect.text);
   const n = h.commands.length;
   if (n) y += O.gap + O.label + O.labelGap + O.bar + O.labelGap + n * O.row + (n - 1) * O.rowGap;
+  y += waitsOf(h).length * (O.wait + O.rowGap);
   if (h.after) y += 10 + O.after;
   y += O.gap + O.footer + O.padBottom;
   return y + 2;

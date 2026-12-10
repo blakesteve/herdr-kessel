@@ -17,10 +17,10 @@ import { View, div } from "gpui-kit";
 import {
   checking, closeOverlay, exec, fonts, home, nextCommand, openOverlay, props, run, settings, shared, theme, watchFolder,
 } from "herdr";
-import { OVERLAY, chain, copyText, handoffId, overlayHeight, shownKey, toastFrame, toastHeight } from "./data.js";
+import { OVERLAY, chain, copyAllPlan, copyText, handoffId, nextStep, overlayHeight, shownKey, toastFrame, toastHeight } from "./data.js";
 import { fontsFor, palette } from "./look.js";
 import {
-  dismiss, folder, loadAll, loadHistory, loadOne, markAllCopied, markCopied, pendingUndo, progress, scenesOn, setScenes, slim,
+  dismiss, folder, loadAll, loadHistory, loadOne, markCopied, markHeld, markManyCopied, pendingUndo, progress, scenesOn, setScenes, slim,
   undoDismiss, visible,
 } from "./store.js";
 import { MOTION, overlayCard, toastStack, updateDialog, updateDialogSize } from "./ui.js";
@@ -178,6 +178,18 @@ function copyAndFlash(view, key, text, cx) {
 }
 
 /** @typedef {import("gpui-kit").Context} Cx */
+
+/**
+ * Copy all: the commands not yet copied up to the next wait, joined with &&.
+ * Marks them copied and returns the text, or null when all are copied.
+ * @param {Handoff} h
+ */
+function copyStretch(h) {
+  const plan = copyAllPlan(h, progress(h));
+  if (!plan.indices.length) return null;
+  markManyCopied(h, plan.indices);
+  return chain(plan.indices.map((i) => h.commands[i]));
+}
 
 export default class Kessel extends View {
   /** @param {unknown} _p @param {Cx} cx */
@@ -357,8 +369,8 @@ export default class Kessel extends View {
   copyAll(cx) {
     const { h } = this.current();
     if (!h || !h.commands.length) return;
-    copyAndFlash(this, "all", chain(h.commands), cx);
-    markAllCopied(h);
+    const text = copyStretch(h);
+    if (text != null) copyAndFlash(this, "all", text, cx);
   }
 
   /** The handoff the overlay shows: the one asked for, else the newest. */
@@ -393,9 +405,13 @@ export default class Kessel extends View {
   copyNext(cx) {
     const { h } = this.current();
     if (!h || !h.commands.length) return;
-    const pr = progress(h);
-    if (pr.next >= h.commands.length) return;
-    this.copyCommand(h, pr.next, cx);
+    const step = nextStep(h, progress(h));
+    if (step.kind === "copy") this.copyCommand(h, step.i, cx);
+    else if (step.kind === "hold") {
+      // The first ↵ at a wait shows it; the next one goes past.
+      markHeld(h, step.wait);
+      cx.notify();
+    }
   }
 
   // The update dialog -------------------------------------------------------
@@ -506,7 +522,10 @@ export default class Kessel extends View {
         open: (h) => openFor(h, list.filter((o) => o.terminal !== h.terminal)),
         dismiss: (h) => dismiss(h),
         copy: (h, i, cx2) => { copyAndFlash(this, `${h.terminal}:${i}`, copyText(h.commands[i]), cx2); markCopied(h, i); },
-        copyAll: (h, cx2) => { copyAndFlash(this, `${h.terminal}:all`, chain(h.commands), cx2); markAllCopied(h); },
+        copyAll: (h, cx2) => {
+          const text = copyStretch(h);
+          if (text != null) copyAndFlash(this, `${h.terminal}:all`, text, cx2);
+        },
         copyMessage: (h, cx2) => {
           if (h.architect?.kind === "message") copyAndFlash(this, `${h.terminal}:msg`, copyText(h.architect.text), cx2);
         },

@@ -4,7 +4,8 @@
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import {
-  GLASS, OVERLAY, SCENE_PX, TOAST, clock, dayLabel, doneCount, firstLine, initial, messageHeight, plain, sceneFor, summaryLines,
+  GLASS, OVERLAY, SCENE_PX, TOAST, clock, copyAllPlan, dayLabel, doneCount, firstLine, initial, messageHeight, plain, sceneFor,
+  summaryLines, firstUndone, waitShort, waitingOn, waitsOf,
 } from "./data.js";
 import { alpha, tileFor } from "./look.js";
 
@@ -234,13 +235,13 @@ function frontToast(h, pr, p, f, on) {
     .child(tile(h.app, 28, 9, 13))
     .child(v_flex().flex_1().min_w(0)
       .child(div().truncate().text_size(14.5).font_weight(600).child(plain(h.title) || h.app))
-      .child(div().truncate().text_size(11.5).text_color(p.muted).child(subline(h, false))))
+      .child(div().truncate().text_size(11.5).text_color(p.muted).child(waitNote(subline(h, false), h, pr))))
     .child(button(`x-${h.terminal}`, div().flex_none().size(32).rounded(9).bg(p.well).flex().items_center().justify_center()
       .text_size(15).text_color(p.muted).hover((s) => s.bg(p.hover).text_color(p.soft)).child("×"), () => on.dismiss(h)));
 
   const rows = shownRows.map((cmd, i) => {
     const isDone = pr.done.includes(i);
-    const isNext = pr.next === i && !isDone;
+    const isNext = firstUndone(pr, n) === i;
     const line = firstLine(cmd);
     const flash = on.flash === `${h.terminal}:${i}`;
     return button(`row-${h.terminal}-${i}`, h_flex().h(TOAST.row).flex_none().items_center().gap(10).rounded(10).border(1)
@@ -254,11 +255,10 @@ function frontToast(h, pr, p, f, on) {
     (_e, cx) => on.copy(h, i, cx));
   });
 
-  const allDone = n > 0 && doneCount(pr, n) === n;
   const buttons = h_flex().h(TOAST.buttons).flex_none().items_center().gap(10)
     .when(n > 0, (el) => el.child(button(`all-${h.terminal}`, div().flex_1().h_full().rounded(11).bg(p.button)
       .flex().items_center().justify_center().text_size(13).font_weight(600).text_color("#ffffff")
-      .hover((s) => s.bg(p.buttonHover)).child(allDone ? `Copied all ${n} ✓` : `Copy all ${n}`), (_e, cx) => on.copyAll(h, cx))))
+      .hover((s) => s.bg(p.buttonHover)).child(copyAllPlan(h, pr).label), (_e, cx) => on.copyAll(h, cx))))
     .child(button(`open-${h.terminal}`, div().when(n === 0, (el) => el.flex_1()).h_full().px(14).rounded(11).border(1)
       .border_color("#ffffff1a").flex().items_center().justify_center().text_size(12.5).text_color(p.soft)
       .hover((s) => s.bg(p.hover)).child("Open ⤢"), () => on.open(h)));
@@ -297,6 +297,36 @@ export const BAR_EASE = /** @type {const} */ ({ duration: 250, easing: "ease-out
 function progressFill(pct, width, p) {
   const fill = div().id("progress-fill").h(OVERLAY.bar).rounded(3).bg(p.accent).w(Math.round(pct * width));
   return MOTION.on ? fill.transition("width", BAR_EASE) : fill;
+}
+
+/** The toast's subline, with what the next command waits on, when it sits after a wait.
+ * @param {string} line @param {Handoff} h @param {Progress} pr */
+function waitNote(line, h, pr) {
+  const w = waitingOn(h, pr);
+  return w ? `${line} · waits on ${waitShort(plain(w.text))}` : line;
+}
+
+/**
+ * A wait between two commands: amber, the ⏸ and what to wait for. It lights
+ * up when the next command is the one after it, and says "Waiting" once ↵
+ * has stopped there; once passed, it goes quiet.
+ * @param {import("./data.js").Wait} w @param {Progress} pr @param {number} n @param {Palette} p
+ */
+function waitRow(w, pr, n, p) {
+  const at = firstUndone(pr, n);
+  const here = at === w.after + 1;
+  const held = here && (pr.seen ?? []).includes(w.after);
+  const past = at > w.after + 1;
+  const row = h_flex().h(OVERLAY.wait).flex_none().items_center().gap(10).rounded(12).border(1).px(14).text_size(12.5);
+  if (past) {
+    return row.bg(p.well).border_color(p.wellEdge).text_color(p.muted)
+      .child(div().flex_none().child("⏸")).child(div().flex_1().min_w(0).truncate().child(plain(w.text)));
+  }
+  return row.bg(held ? p.warmWashOn : p.warmWash).border_color(here ? p.warm : p.warmEdge).text_color(p.warmInk)
+    .child(div().flex_none().font_weight(700).child("⏸"))
+    .child(div().flex_none().font_weight(600).child(held ? "Waiting:" : "Wait:"))
+    .child(div().flex_1().min_w(0).truncate().child(plain(w.text)))
+    .when(here, (el) => el.child(div().flex_none().text_size(11.5).font_weight(600).child(held ? "↵ goes on" : "↵ stops here")));
 }
 
 /**
@@ -416,9 +446,10 @@ export function overlayCard(h, others, pr, p, f, on) {
 
   if (n) {
     const pct = n ? done / n : 0;
+    const waits = waitsOf(h);
     const rows = h.commands.map((cmd, i) => {
       const isDone = pr.done.includes(i);
-      const isNext = pr.next === i && !isDone;
+      const isNext = firstUndone(pr, n) === i;
       const line = firstLine(cmd);
       const tag = on.flash === `cmd:${i}` ? "copied" : isDone ? "copied" : isNext ? "copy" : "";
       return button(`cmd-${i}`, h_flex().h(O.row).flex_none().items_center().gap(12).rounded(12).border(1)
@@ -434,19 +465,24 @@ export function overlayCard(h, others, pr, p, f, on) {
     body.child(v_flex().id("run").flex_none().gap(O.labelGap)
       .child(label(p, null, null, `Run these · ${done} of ${n}`, "copy one, paste, the next lights up"))
       .child(div().id("progress-track").h(O.bar).flex_none().rounded(3).bg(p.track).child(progressFill(pct, on.barWidth, p)))
-      .child(v_flex().gap(O.rowGap).children(rows))
+      .child(v_flex().gap(O.rowGap).children(rows.flatMap((row, i) => {
+        const w = waits.find((x) => x.after === i);
+        return w ? [row, waitRow(w, pr, n, p)] : [row];
+      })))
       .when(Boolean(h.after), (el) => el.child(div().h(O.after).truncate().text_size(12).text_color(p.dim).child(plain(h.after)))));
   }
 
   card.child(div().id("body").flex_1().min_h(0).overflow_y_scrollbar().child(body));
 
-  const allDone = n > 0 && done === n;
+  const plan = n ? copyAllPlan(h, pr) : null;
   card.child(h_flex().h(O.footer).flex_none().items_center().gap(12)
     .when(n > 0, (el) => el
       .child(button("copy-all", div().flex_none().h_full().px(20).rounded(12).bg(p.button).flex().items_center()
         .text_size(13.5).font_weight(600).text_color("#ffffff").hover((st) => st.bg(p.buttonHover))
-        .child(allDone ? `Copied all ${n} ✓` : `Copy all ${n}`), (_e, cx) => on.copyAll(cx)))
-      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(p.dim).child("joined with && · no newline, so nothing runs until you press Enter")))
+        .child(plan.label), (_e, cx) => on.copyAll(cx)))
+      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(p.dim).child(waitsOf(h).length
+        ? "joined with &&, never past a wait · nothing runs until you press Enter"
+        : "joined with && · no newline, so nothing runs until you press Enter")))
     .when(n === 0, (el) => el.child(div().flex_1()))
     .child(h_flex().flex_none().gap(6).child(kbd(p, "↵ copy next"))
       .when(Boolean(on.pager), (el) => el.child(kbd(p, "← → page")))

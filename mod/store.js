@@ -4,7 +4,7 @@
 import * as fs from "fs/promises";
 import { home, readTextFile, setShared, shared } from "herdr";
 import {
-  afterCopy, afterCopyAll, allHandoffs, dismissWith, liveUndo, progressOf, readHandoff, shown, undoWith, withProgress,
+  afterCopy, afterCopyMany, afterHold, allHandoffs, dismissWith, liveUndo, progressOf, readHandoff, shown, undoWith, withProgress,
 } from "./data.js";
 
 /** @typedef {import("./data.js").Handoff} Handoff */
@@ -131,10 +131,16 @@ export function markCopied(h, i) {
   setShared(PROGRESS, withProgress(allProgress(), h, afterCopy(progress(h), i, h.commands.length)));
 }
 
-/** Records that every command of `h` was copied.
- * @param {Handoff} h */
-export function markAllCopied(h) {
-  setShared(PROGRESS, withProgress(allProgress(), h, afterCopyAll(progress(h), h.commands.length)));
+/** Records that Copy all copied commands `indices` of `h`.
+ * @param {Handoff} h @param {number[]} indices */
+export function markManyCopied(h, indices) {
+  setShared(PROGRESS, withProgress(allProgress(), h, afterCopyMany(progress(h), indices, h.commands.length)));
+}
+
+/** Records that ↵ stopped at wait `w`, so the next ↵ goes past it.
+ * @param {Handoff} h @param {import("./data.js").Wait} w */
+export function markHeld(h, w) {
+  setShared(PROGRESS, withProgress(allProgress(), h, afterHold(progress(h), w)));
 }
 
 /**
