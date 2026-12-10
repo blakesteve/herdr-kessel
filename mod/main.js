@@ -11,14 +11,20 @@
 //   the toast window in step.
 // - "toast": the toast window, bottom right, opened and sized by the watcher.
 // - "overlay": the overlay dialog for one handoff.
+// - "update": the update dialog (update.js decides, updater.js runs git).
 import { View, div } from "gpui-kit";
 import {
-  checking, closeOverlay, fonts, nextCommand, openOverlay, props, settings, shared, theme, watchFolder,
+  checking, closeOverlay, exec, fonts, home, nextCommand, openOverlay, props, run, settings, shared, theme, watchFolder,
 } from "herdr";
 import { OVERLAY, chain, copyText, overlayHeight, shownKey, toastFrame, toastHeight } from "./data.js";
 import { fontsFor, palette } from "./look.js";
 import { dismiss, folder, loadAll, loadOne, markAllCopied, markCopied, progress, slim, visible } from "./store.js";
-import { overlayCard, toastStack } from "./ui.js";
+import { MOTION, overlayCard, toastStack, updateDialog, updateDialogSize } from "./ui.js";
+import { cardWords, dialogWords } from "./update.js";
+import {
+  cardDismissed, checkIfDue, checksOn, dismissCard, forgetInstall, installState, installUpdate, lastChecked, loadCache,
+  refreshLocal, setChecks, updateKey,
+} from "./updater.js";
 
 /** @typedef {import("./data.js").Handoff} Handoff */
 
@@ -30,7 +36,54 @@ const WATCH_KEY = "kessel-watch";
  * @type {{ id: string | null }}
  */
 const open = { id: null };
+/** The open update dialog's id, the same way. @type {{ id: string | null }} */
+const updateOpen = { id: null };
 const FLASH_MS = 1500;
+/** How often the watcher asks whether an update check is due (update.js decides). */
+const UPDATE_TICK_MS = 30 * 60 * 1000;
+
+/**
+ * Reads the system's reduced-motion setting. Neither Herdr nor gpui-kit
+ * exposes one; macOS keeps it in com.apple.universalaccess (absent means
+ * off). Elsewhere the read fails and motion stays on. Each view reads it in
+ * its own task, so a closed view can't strand the read; once known, it's kept.
+ */
+let motionKnown = false;
+async function readMotion() {
+  if (motionKnown) return;
+  try {
+    const r = await exec("defaults", ["read", "com.apple.universalaccess", "reduceMotion"], { timeout: 3000 });
+    MOTION.on = !(r.code === 0 && r.stdout.trim() === "1");
+  } catch {
+    // not macOS, or no defaults: keep motion on
+  }
+  motionKnown = true;
+}
+
+/** The update card's words for now, or null when there is none to show. */
+function updateCard() {
+  const c = lastChecked()?.result ?? null;
+  return checksOn() && !cardDismissed(c) ? cardWords(c) : null;
+}
+
+/**
+ * Opens the update dialog, sized to what it says; reopening replaces it.
+ * @param {{ check?: import("./update.js").Check | null, installed?: import("./update.js").Installed | null, checkNow?: boolean }} [state]
+ */
+export function openUpdate(state = {}) {
+  const z = zoom();
+  const vp = viewport();
+  const words = dialogWords({ check: state.checkNow ? null : (state.check ?? lastChecked()?.result ?? null), installed: state.installed ?? null, home: home() });
+  const size = updateDialogSize(words);
+  if (updateOpen.id) closeOverlay(updateOpen.id);
+  const height = Math.min(size.height * z, vp.height * 0.9);
+  updateOpen.id = openOverlay({
+    mod: "kessel", kind: "dialog", frame: "none", modal: true,
+    width: Math.min(size.width * z, vp.width - 32), height,
+    props: { role: "update", height, check: state.check ?? null, installed: state.installed ?? null, checkNow: Boolean(state.checkNow) },
+  });
+  return updateOpen.id;
+}
 
 /** The palette and fonts for this render. */
 function look() {
@@ -41,6 +94,12 @@ function look() {
 function zoom() {
   const z = Number(settings()?.zoom);
   return Number.isFinite(z) && z > 0 ? z : 1;
+}
+
+/** The overlay's progress bar width in the mod's px: the dialog's width (as openFor sized it) less its padding. */
+function barWidth() {
+  const z = zoom();
+  return Math.min(OVERLAY.width * z, viewport().width - 32) / z - 2 * OVERLAY.padX - 2; // and the card's 1 px border
 }
 
 /** The Herdr window's size in px, or a guess before the first frame. */
@@ -104,6 +163,7 @@ export default class Kessel extends View {
     this.flash = null;
     if (this.role === "watch") this.initWatch(cx);
     else if (this.role === "overlay") this.initOverlay(cx);
+    else if (this.role === "update") this.initUpdate(cx);
     else if (this.role === "launch") this.initLaunch(cx);
   }
 
@@ -169,13 +229,35 @@ export default class Kessel extends View {
     });
     // Agents' turns and dismissals arrive by render; the timer settles the toast between them.
     cx.timer.every(1500, () => this.sync());
-    // "Kessel: stop" in the palette: close the toast and this window, which then stays closed.
+    // Updates: the cached answer at once, a check when one is due, and
+    // then a look every half hour at whether one is due. Never in the way:
+    // each runs in its own task, and git has its own time limits.
+    const updateTick = async () => {
+      if (!(await checkIfDue().catch(() => null))) await refreshLocal().catch(() => null);
+      this.sync();
+    };
     cx.spawn(async () => {
+      await loadCache();
+      this.sync();
+      await updateTick();
+    });
+    cx.timer.every(UPDATE_TICK_MS, (tcx) => { tcx.spawn(updateTick); });
+    // The palette's commands.
+    cx.spawn(async (acx) => {
       for (;;) {
-        if ((await nextCommand()) !== "stop") continue;
-        if (this.toast) closeOverlay(this.toast);
-        this.toast = null;
-        closeOverlay(props().overlay);
+        const c = await nextCommand();
+        if (c === "stop") {
+          // Close the toast and this window, which then stays closed.
+          if (this.toast) closeOverlay(this.toast);
+          this.toast = null;
+          closeOverlay(props().overlay);
+        } else if (c === "update") {
+          openUpdate({ checkNow: true });
+        } else if (c === "updates-off" || c === "updates-on") {
+          setChecks(c === "updates-on");
+          this.sync();
+          acx.notify();
+        }
       }
     });
   }
@@ -183,24 +265,27 @@ export default class Kessel extends View {
   /** Opens, moves or closes the toast window to match what should show. */
   sync() {
     const list = visible(this.records);
+    const update = updateCard();
     const vp = viewport();
     const z = zoom();
-    const key = `${shownKey(list)}|${vp.width}x${vp.height}|${z}`;
+    const key = `${shownKey(list)}|${update ? updateKey(lastChecked()?.result ?? null) : ""}|${vp.width}x${vp.height}|${z}`;
     if (key === this.toastKey) return;
     this.toastKey = key;
     if (this.toast) closeOverlay(this.toast);
     this.toast = null;
-    if (!list.length) return;
-    const frame = toastFrame(vp, toastHeight(list), z);
+    if (!list.length && !update) return;
+    const frame = toastFrame(vp, toastHeight(list, Boolean(update)), z);
     this.toast = openOverlay({
       mod: "kessel", kind: "window", frame: "none", width: frame.width, height: frame.height, at: frame.at,
-      props: { role: "toast", list: list.slice(0, 4).map(slim) },
+      props: { role: "toast", list: list.slice(0, 4).map(slim), update },
     });
   }
 
   async close() {
     if (this.role === "watch" && this.toast) closeOverlay(this.toast);
     if (this.role === "overlay" && open.id === props()?.overlay) open.id = null;
+    if (this.role === "update" && updateOpen.id === props()?.overlay) updateOpen.id = null;
+    this.closed = true;
     this.watch?.cancel?.();
   }
 
@@ -216,6 +301,7 @@ export default class Kessel extends View {
       this.records = await loadAll();
       acx.notify();
     });
+    cx.spawn(async () => { await readMotion(); });
     // Keys bound to kessel.next and kessel.all (keys.json) reach the open overlay here.
     cx.spawn(async (acx) => {
       for (;;) {
@@ -256,17 +342,106 @@ export default class Kessel extends View {
     this.copyCommand(h, pr.next, cx);
   }
 
+  // The update dialog -------------------------------------------------------
+
+  /** @param {Cx} cx */
+  initUpdate(cx) {
+    const p = props() ?? {};
+    /** @type {import("./update.js").Check | null} a check this dialog ran or was handed */
+    this.check = p.check ?? null;
+    /** @type {import("./update.js").Installed | null} */
+    this.installed = p.installed ?? null;
+    this.installing = false;
+    this.closed = false;
+    this.checking = Boolean(p.checkNow);
+    if (checking()) return;
+    // An install another dialog started (or this one, before a reload) still shows here.
+    const was = installState();
+    if (was.running) this.followInstall(cx);
+    else if (!this.installed && !this.checking && was.ended) this.installed = was.ended;
+    cx.spawn(async (acx) => {
+      if (this.checking) {
+        const checked = await checkIfDue(true).catch(() => null);
+        this.checking = false;
+        this.check = checked?.result ?? { kind: "offline" };
+      } else if (!this.installed && !this.installing) {
+        // Opened from the card: the clone may have moved since the last check.
+        await refreshLocal().catch(() => null);
+        this.check = lastChecked()?.result ?? this.check;
+      } else return;
+      this.resize(acx);
+    });
+  }
+
+  /** Shows an install under way until shared state says how it ended. @param {Cx} cx */
+  followInstall(cx) {
+    this.installing = true;
+    const poll = cx.timer.every(500, (tcx) => {
+      const now = installState();
+      if (now.running) return;
+      poll.cancel();
+      this.installing = false;
+      this.installed = now.ended;
+      if (this.installed?.kind === "moved") {
+        this.check = this.installed.check;
+        this.installed = null;
+      }
+      this.resize(tcx);
+    });
+  }
+
+  /** What the dialog says now. */
+  updateWords() {
+    return dialogWords({
+      check: this.checking ? null : (this.check ?? lastChecked()?.result ?? null),
+      installing: this.installing, installed: this.installed, home: home(),
+    });
+  }
+
+  /** Reopens the dialog at its new height when what it says no longer fits, else redraws. @param {Cx} cx */
+  resize(cx) {
+    if (this.closed) return;
+    const want = Math.min(updateDialogSize(this.updateWords()).height * zoom(), viewport().height * 0.9);
+    if (Math.abs(want - (props()?.height ?? 0)) > 12) openUpdate({ check: this.check, installed: this.installed });
+    else cx.notify();
+  }
+
+  /** @param {string} id @param {Cx} cx */
+  updateButton(id, cx) {
+    if (id === "close") {
+      if (this.installed) forgetInstall();
+      closeOverlay(props().overlay);
+    } else if (id === "restart") run("app.restart");
+    else if (id === "check") {
+      this.installed = null;
+      forgetInstall();
+      openUpdate({ checkNow: true });
+    } else if (id === "install") {
+      const c = this.check ?? lastChecked()?.result ?? null;
+      if (c?.kind !== "ready" || this.installing || installState().running) return;
+      // No view owns the install: closing this dialog doesn't stop it. This
+      // dialog follows it through shared state, as any reopened one would.
+      cx.spawn(async () => { await installUpdate(c); }, { owner: null });
+      this.followInstall(cx);
+      cx.notify();
+    }
+  }
+
   // Rendering ---------------------------------------------------------------
 
   /** @param {Cx} _cx */
   render(_cx) {
     const { p, f } = look();
     if (this.role === "watch" || this.role === "launch") return div().size(2);
+    if (this.role === "update") return updateDialog(this.updateWords(), p, f, (id, cx2) => this.updateButton(id, cx2));
     if (this.role === "toast") {
       /** @type {Handoff[]} */
       const list = props()?.list ?? [];
-      if (!list.length) return div().size(2);
-      return toastStack(list, progress, p, f, {
+      const update = props()?.update ?? null;
+      if (!list.length && !update) return div().size(2);
+      return toastStack(list, update, progress, p, f, {
+        openUpdate: () => openUpdate(),
+        dismissUpdate: () => dismissCard(lastChecked()?.result ?? null),
         flash: this.flash,
         open: (h) => openFor(h, list.filter((o) => o.terminal !== h.terminal)),
         dismiss: (h) => dismiss(h),
@@ -282,6 +457,7 @@ export default class Kessel extends View {
     const card = overlayCard(h, others, pr, p, f, {
       flash: this.flash,
       height: null,
+      barWidth: barWidth(),
       copy: (i, cx2) => this.copyCommand(h, i, cx2),
       copyAll: (cx2) => this.copyAll(cx2),
       copyMessage: (cx2) => {

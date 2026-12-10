@@ -16,8 +16,8 @@ whole, with its commands numbered, each one a click from the clipboard.
 - **The overlay**: the app, title, branch and time; whether the agent messaged
   the architect (A) or left a message to paste (B, with Copy); then the
   commands. Click a command to copy it and the next one lights; ↵ copies the
-  next; **Copy all** joins them with ` && `. Esc closes it and keeps the
-  handoff.
+  next; **Copy all** joins them with ` && `. The progress bar eases to its new
+  fill on each copy. Esc closes it and keeps the handoff.
 - **Copy is exact**: the command's own text from the agent's message, never
   from the screen. A multi-line command (a heredoc commit message) stays whole.
   Nothing copied ever ends in a newline, so a paste never runs anything until
@@ -158,6 +158,42 @@ and other languages don't.
   after a command with a heredoc the `&&` goes at the end of its `<<` line and
   the next command starts after the closing word. Bash reads that as one chain.
 
+## Updates
+
+kessel runs from your clone, so updating it means bringing the clone up to
+date with `origin/main`. It does that for you, and only when you say so.
+
+- **It checks quietly.** About every six hours (every hour after a failed try),
+  the watcher runs one `git fetch` of `origin main` in the clone, given up after
+  20 seconds. The answer is cached in `~/.config/herdr-app/data/kessel/`, so a
+  Herdr start shows it without touching the network.
+- **It tells you.** When `origin/main` has commits your clone doesn't, a slim
+  card sits on top of the toast stack: **New shipment at the spaceport**. ×
+  puts it away until a newer update arrives (or, for one it can't install,
+  until your clone's standing changes). Between fetches it follows your clone
+  locally, so a pull by hand or a branch switch updates the card at once.
+- **You choose.** Click the card (or run **Kessel: check for an update**) to
+  see the commits waiting and whether Herdr needs a restart after. **Install
+  update** fast-forwards the clone to exactly the commit shown, after checking
+  again that nothing moved. Nothing installs by itself, and closing the dialog
+  doesn't stop an install that has started.
+- **It only checks a kessel clone.** The repo must be the one whose `mod/` the
+  link points into and must hold the hook, so a mod copied into a folder some
+  other repo tracks (dotfiles keeping `~/.config`) is never offered an update.
+- **It never touches a clone that's yours to sort out.** With local changes,
+  on a branch other than `main`, or with commits `main` doesn't have, it says
+  so and stops, without listing commits.
+- **The hook** takes the update from its next run. **The toast and overlay**
+  keep their code until Herdr restarts, so when an update changes `mod/`, the
+  dialog offers **Restart Herdr** (your agents keep running).
+
+An update changes only the clone. It never edits your Claude settings or
+Herdr keys; if one needs a change there, its notes say so.
+
+To turn checks off, run **Kessel: turn update checks off** from the palette;
+**Kessel: turn update checks on** brings them back. You can always update by
+hand with `git pull --ff-only` in the clone.
+
 ## With scruffyherdr
 
 kessel's look is made to sit in [scruffyherdr](https://github.com/ball42/scruffyherdr)
@@ -174,17 +210,17 @@ palette stands.
 2. Delete the `cmd-shift-o` line from `~/.config/herdr-app/keys.json`.
 3. Delete kessel's `Stop` and `UserPromptSubmit` entries from
    `~/.claude/settings.json`.
-4. Remove the link and the saved handoffs:
+4. Remove the link, the saved handoffs and the update cache:
 
    ```sh
    rm ~/.config/herdr-app/mods/kessel
-   rm -r ~/.config/herdr-kessel
+   rm -r ~/.config/herdr-kessel ~/.config/herdr-app/data/kessel
    ```
 
 ## Development
 
 ```sh
-npm test                           # node --test: the parser, the hook, copy and Copy all
+npm test                           # node --test: the parser, the hook, copy, Copy all, the updater
 npm run typecheck                  # tsc over the mod, against Herdr's own .d.ts files
 npm run check                      # herdr-app check on the installed mod
 node scripts/check-clipboard.mjs   # in a running Herdr on macOS: every copy, byte for byte
@@ -199,9 +235,10 @@ on every Herdr start). It fetches TypeScript with `npx`.
 the overlay, has the mod copy every command and Copy all, and compares
 `pbpaste` with the fixture byte for byte. It puts your clipboard back after.
 
-Herdr doesn't hot-reload kessel's toast and overlay windows once they're open:
-after changing the mod, run **Kessel: stop watching for handoffs** and press
-⌘⇧O to start fresh copies.
+Open kessel windows don't always pick up a change to the mod (through the
+link, Herdr may not see the save): after changing it, run **Kessel: stop
+watching for handoffs**, close any kessel overlay, and press ⌘⇧O to start
+fresh copies on the new code.
 
 The test fixtures are invented handoffs for a made-up app, laid out as real ones are: A and B, a heredoc commit, a 120-character command, a banner that isn't first, and no banner.
 
