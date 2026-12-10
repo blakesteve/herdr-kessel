@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  SAME_TURN_MS, TOAST, afterCopy, afterCopyAll, clock, doneCount, firstLine, frontHeight, initial, isHandoff,
-  movedOn, overlayHeight, plain, progressOf, readHandoff, shown, toastFrame, toastHeight,
+  TOAST, afterCopy, afterCopyAll, clock, doneCount, firstLine, frontHeight, initial, isHandoff,
+  overlayHeight, plain, progressOf, readHandoff, shown, toastFrame, toastHeight,
 } from "../mod/data.js";
 import { alpha, fontsFor, palette, PALETTE, tileFor } from "../mod/look.js";
 
@@ -12,37 +12,19 @@ const h = (terminal, at, extra = {}) => ({
 });
 
 test("shown: newest first", () => {
-  const list = shown([h("t1", 100), h("t2", 300), h("t3", 200)], [], {});
+  const list = shown([h("t1", 100), h("t2", 300), h("t3", 200)], {});
   assert.deepEqual(list.map((x) => x.terminal), ["t2", "t3", "t1"]);
 });
 
 test("shown: a dismissed handoff goes, a newer one from the same agent comes back", () => {
-  assert.deepEqual(shown([h("t1", 100)], [], { t1: 100 }), []);
-  assert.equal(shown([h("t1", 200)], [], { t1: 100 }).length, 1);
+  assert.deepEqual(shown([h("t1", 100)], { t1: 100 }), []);
+  assert.equal(shown([h("t1", 200)], { t1: 100 }).length, 1);
 });
 
-test("movedOn: the turn that wrote the handoff never counts, whichever lands first", () => {
-  const x = h("t1", 10_000);
-  // Still working when the hook wrote: that working began before the handoff.
-  assert.equal(movedOn(x, { address: "t1", status: "working", since: 5_000 }), false);
-  // Done a moment after the hook wrote.
-  assert.equal(movedOn(x, { address: "t1", status: "done", since: 10_500 }), false);
-  // Looked at: idle, `since` unchanged.
-  assert.equal(movedOn(x, { address: "t1", status: "idle", since: 10_500 }), false);
-});
-
-test("movedOn: the agent's next turn hides it", () => {
-  const x = h("t1", 10_000);
-  assert.equal(movedOn(x, { address: "t1", status: "working", since: 12_000 }), true);
-  // Herdr was closed through the next turn: done long after.
-  assert.equal(movedOn(x, { address: "t1", status: "done", since: 10_000 + SAME_TURN_MS + 1 }), true);
-  assert.equal(movedOn(x, undefined), false);
-  assert.equal(movedOn(x, { address: "t1", status: "working", since: null }), false);
-});
-
-test("shown: uses each agent's own status", () => {
-  const agents = [{ address: "t1", status: "working", since: 500 }, { address: "t2", status: "done", since: 150 }];
-  assert.deepEqual(shown([h("t1", 100), h("t2", 100)], agents, {}).map((x) => x.terminal), ["t2"]);
+test("shown: the agent's status never hides a handoff, only dismissing it", () => {
+  // shown takes no agents at all: a turn a background task starts can't hide it.
+  assert.equal(shown.length, 2);
+  assert.deepEqual(shown([h("t1", 100), h("t2", 100)], { t2: 100 }).map((x) => x.terminal), ["t1"]);
 });
 
 test("progress: copying lights the next, Copy all marks every one", () => {

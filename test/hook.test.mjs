@@ -83,7 +83,46 @@ test("bad input still exits 0", () => {
 });
 
 test("other events are ignored", () => {
-  assert.deepEqual(run({ ...stop(fixture("a-sent.md")), hook_event_name: "UserPromptSubmit" }, { HC_TERMINAL_ID: "t4" }).files, []);
+  assert.deepEqual(run({ ...stop(fixture("a-sent.md")), hook_event_name: "PreToolUse" }, { HC_TERMINAL_ID: "t4" }).files, []);
+  assert.deepEqual(run({ ...stop(fixture("a-sent.md")), hook_event_name: "SubagentStop" }, { HC_TERMINAL_ID: "t4" }).files, []);
+});
+
+/** Runs the hook for each [input, env] in turn in one home, and lists the files left. */
+function runAll(steps) {
+  const home = mkdtempSync(join(tmpdir(), "kessel-"));
+  try {
+    for (const [input, env] of steps) {
+      spawnSync(process.execPath, [HOOK], { input: JSON.stringify(input), env: { PATH: process.env.PATH, HOME: home, ...env } });
+    }
+    const dir = join(home, ".config", "herdr-kessel");
+    return existsSync(dir) ? readdirSync(dir).sort() : [];
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
+const prompt = { hook_event_name: "UserPromptSubmit", session_id: "s1", cwd: "/nowhere", prompt: "thanks" };
+
+test("the agent's next message from someone removes its handoff, and only its own", () => {
+  const files = runAll([
+    [stop(fixture("a-sent.md")), { HC_TERMINAL_ID: "t4" }],
+    [stop(fixture("b-message.md")), { HC_TERMINAL_ID: "t5" }],
+    [prompt, { HC_TERMINAL_ID: "t4" }],
+  ]);
+  assert.deepEqual(files, ["t5.json"]);
+});
+
+test("a prompt with no handoff saved, or outside Herdr, does nothing", () => {
+  assert.equal(run(prompt, { HC_TERMINAL_ID: "t4" }).code, 0);
+  assert.deepEqual(runAll([[stop(fixture("a-sent.md")), { HC_TERMINAL_ID: "t4" }], [prompt, {}]]), ["t4.json"]);
+});
+
+test("a background session's prompt leaves the terminal's handoff alone", () => {
+  const files = runAll([
+    [stop(fixture("a-sent.md")), { HC_TERMINAL_ID: "t4" }],
+    [prompt, { HC_TERMINAL_ID: "t4", CLAUDE_CODE_SESSION_KIND: "bg" }],
+  ]);
+  assert.deepEqual(files, ["t4.json"]);
 });
 
 test("without last_assistant_message it reads the transcript, and takes the model from it", () => {

@@ -1,10 +1,10 @@
 // @ts-check
 // kessel's look: glass cards on scruffyherdr's starry sky, a violet accent,
-// Inter for words and JetBrains Mono for commands. Pure: the colours come in
+// Inter for words and JetBrains Mono for commands. Pure: the colors come in
 // as arguments, so node can test it.
 //
 // kessel runs without scruffyherdr. When scruffyherdr is installed it
-// publishes its scene's alert colours in Herdr's shared state ("kit.tones",
+// publishes its scene's alert colors in Herdr's shared state ("kit.tones",
 // written by its herdr-signals mod); kessel takes the scene's warm tone from
 // there for the B (paste-it) accent, so the toast sits in the same scene as
 // the rail. Without it, kessel's own palette below stands.
@@ -53,11 +53,11 @@ export const PALETTE = /** @type {const} @satisfies {Record<string, Hex>} */ ({
 
 /** @typedef {Record<keyof typeof PALETTE, Hex>} Palette */
 
-/** Tile colours per app, cycling, so two agents' toasts tell apart at a glance. */
+/** Tile colors per app, cycling, so two agents' toasts tell apart at a glance. */
 /** @type {Hex[]} */
 const TILES = ["#6d5cf5", "#3aa37a", "#d4566b", "#5b8cff", "#c98a2e", "#b06ad8"];
 
-/** A stable tile colour for `app`.
+/** A stable tile color for `app`.
  * @param {string} app
  * @returns {Hex} */
 export function tileFor(app) {
@@ -66,7 +66,7 @@ export function tileFor(app) {
   return TILES[h % TILES.length];
 }
 
-/** Whether a `#rrggbb` colour is light.
+/** Whether a `#rrggbb` color is light.
  * @param {string | undefined} hex */
 export function isLight(hex) {
   const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(hex ?? "");

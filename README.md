@@ -1,7 +1,7 @@
 # kessel
 
 Every handoff an agent makes is a delivery. kessel is a Herdr
-mod and a Claude Code Stop hook: when an agent's last message is a handoff, a
+mod and a Claude Code hook: when an agent's last message is a handoff, a
 toast slides in at the bottom right of Herdr. Click it and the handoff opens
 whole, with its commands numbered, each one a click from the clipboard.
 
@@ -23,7 +23,9 @@ whole, with its commands numbered, each one a click from the clipboard.
   Nothing copied ever ends in a newline, so a paste never runs anything until
   you press Enter.
 
-A handoff stays until you dismiss it or the agent starts its next turn.
+A handoff stays until you dismiss it or send that agent your next message.
+A turn the agent starts on its own, such as when a background task finishes,
+leaves it up.
 
 ## Install
 
@@ -37,11 +39,20 @@ and Claude Code. kessel has no dependencies and no build step.
    ln -s "$PWD/herdr-kessel/mod" ~/.config/herdr-app/mods/kessel
    ```
 
-2. Add the hook to `~/.claude/settings.json`, under `hooks`, as one more `Stop`
-   entry beside any you have (use the absolute path to your clone):
+2. Add the hook to `~/.claude/settings.json`, under `hooks`, twice: as one more
+   `Stop` entry and one more `UserPromptSubmit` entry, beside any you have (use
+   the absolute path to your clone). `Stop` saves a handoff; `UserPromptSubmit`
+   clears it when you send that agent its next message.
 
    ```json
    "Stop": [
+     {
+       "hooks": [
+         { "type": "command", "command": "node \"/path/to/herdr-kessel/hook/save-handoff.mjs\"", "async": true }
+       ]
+     }
+   ],
+   "UserPromptSubmit": [
      {
        "hooks": [
          { "type": "command", "command": "node \"/path/to/herdr-kessel/hook/save-handoff.mjs\"", "async": true }
@@ -56,7 +67,7 @@ and Claude Code. kessel has no dependencies and no build step.
    "cmd-shift-o": "mod.open:kessel"
    ```
 
-4. Press ⌘⇧O once (or run **Kessel: open the latest handoff** from the
+4. Press ⌘⇧O (Cmd-Shift-O, the letter) once (or run **Kessel: open the latest handoff** from the
    palette). That starts kessel's watcher, an invisible 4 px window that Herdr
    then reopens on every start. It belongs to the layout it was started in:
    switch layouts and press ⌘⇧O once there too.
@@ -69,7 +80,7 @@ UI font, else Geist.
 
 | Key | Where | What |
 | --- | --- | --- |
-| ⌘⇧O | anywhere | Open the newest handoff; again to close it |
+| ⌘⇧O (the letter O) | anywhere | Open the newest handoff; again to close it |
 | ↵ | the overlay | Copy the next command |
 | Esc | the overlay | Close it; the handoff stays |
 
@@ -135,11 +146,13 @@ and other languages don't.
   else the tail of the transcript), and when that's a handoff writes
   `~/.config/herdr-kessel/<terminal>.json` atomically: the app, title, summary,
   the A line or B note, the commands, the branch at the session's folder, the
-  model and the time. It always exits 0, and it never blocks Claude.
+  model and the time. When you send that agent a message (`UserPromptSubmit`),
+  it removes the file. It always exits 0, and it never blocks Claude.
 - **The mod** (`mod/`) watches that folder. Its watcher keeps one toast window
   in the bottom right in step with what should show; the overlay is a dialog.
-  A handoff hides once you dismiss it, or once Herdr reports its agent working
-  on a turn that started after it.
+  A handoff hides once you dismiss it or its file goes. The agent's status in
+  Herdr plays no part, so a turn a background task or subagent starts doesn't
+  hide it.
 - **Copy all** joins the commands with ` && `, so they run in order and stop at
   the first failure. A heredoc's closing word must stand alone on its line, so
   after a command with a heredoc the `&&` goes at the end of its `<<` line and
@@ -151,7 +164,7 @@ kessel's look is made to sit in [scruffyherdr](https://github.com/ball42/scruffy
 (MIT), and borrows its starry glass: dark cards, a violet accent, Inter and
 JetBrains Mono. kessel doesn't need it. When scruffyherdr is installed, kessel
 reads the scene's tones it publishes in Herdr's shared state (`kit.tones`) and
-takes the scene's warm colour for the B accent; without it, kessel's own
+takes the scene's warm color for the B accent; without it, kessel's own
 palette stands.
 
 ## Remove it
@@ -159,7 +172,8 @@ palette stands.
 1. Run **Kessel: stop watching for handoffs** from Herdr's palette. It closes
    the toast and the watcher, and Herdr stops reopening it.
 2. Delete the `cmd-shift-o` line from `~/.config/herdr-app/keys.json`.
-3. Delete kessel's `Stop` entry from `~/.claude/settings.json`.
+3. Delete kessel's `Stop` and `UserPromptSubmit` entries from
+   `~/.claude/settings.json`.
 4. Remove the link and the saved handoffs:
 
    ```sh
@@ -191,7 +205,7 @@ after changing the mod, run **Kessel: stop watching for handoffs** and press
 
 The test fixtures are invented handoffs for a made-up app, laid out as real ones are: A and B, a heredoc commit, a 120-character command, a banner that isn't first, and no banner.
 
-## Licence
+## License
 
 MIT, © kessel contributors. Inter is © The Inter Project Authors, under the
 SIL Open Font License 1.1 (`mod/fonts/OFL.txt`).

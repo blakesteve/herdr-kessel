@@ -11,7 +11,7 @@ For the architect
   "Sort by steep time".
 - TeaCard.tsx: a tea with no steep time sorts last and shows "steep unknown"
   instead of "0:00".
-- Behaviour change: the shelf used to sort by the order teas were added. It now
+- Behavior change: the shelf used to sort by the order teas were added. It now
   sorts by steep time, shortest first, and remembers the choice.
 - No device check is needed: this only changes order and words.
 ```

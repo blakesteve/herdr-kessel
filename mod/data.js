@@ -13,7 +13,6 @@ export const VERSION = 1;
  *   architect: Architect | null, commands: string[], after: string,
  *   cwd: string | null, branch: string | null, model: string | null,
  * }} Handoff
- * @typedef {{ address: string, status: string, since: number | null }} AgentLike
  * @typedef {Record<string, number>} Dismissed terminal to the `at` of the handoff dismissed
  * @typedef {{ at: number, next: number, done: number[] }} Progress
  */
@@ -86,35 +85,17 @@ export function readHandoff(text) {
   }
 }
 
-/** How long after a handoff a status change still counts as that turn's own end. */
-export const SAME_TURN_MS = 60_000;
-
 /**
- * Whether the agent has moved on since `h`: it's working on a turn that
- * started after the handoff, or its status changed well after it. The turn
- * that wrote the handoff started before `at`, so its own "working" never
- * counts, whichever of the hook and the status lands first.
- * @param {Handoff} h
- * @param {AgentLike | undefined} agent
- */
-export function movedOn(h, agent) {
-  if (!agent || agent.since == null) return false;
-  if (agent.status === "working" && agent.since > h.at) return true;
-  return agent.since > h.at + SAME_TURN_MS;
-}
-
-/**
- * The handoffs to show, newest first: not dismissed, and the agent hasn't
- * started its next turn. A handoff from a terminal Herdr doesn't list as an
- * agent (closed since) still shows until it's dismissed.
+ * The handoffs to show, newest first: every one not dismissed. When someone
+ * sends the agent its next message, the hook removes its file, so the
+ * agent's status never decides: a turn a background task or subagent starts
+ * leaves the toast up.
  * @param {Handoff[]} records
- * @param {AgentLike[]} agents
  * @param {Dismissed} dismissed
  */
-export function shown(records, agents, dismissed) {
-  const by = new Map(agents.map((a) => [a.address, a]));
+export function shown(records, dismissed) {
   return records
-    .filter((h) => dismissed?.[h.terminal] !== h.at && !movedOn(h, by.get(h.terminal)))
+    .filter((h) => dismissed?.[h.terminal] !== h.at)
     .sort((a, b) => b.at - a.at);
 }
 
@@ -163,7 +144,7 @@ export function doneCount(p, count) {
   return p.done.filter((i) => i < count).length;
 }
 
-/** "6:30 PM", local time. Built by hand: Herdr's runtime doesn't honour toLocaleTimeString's options. */
+/** "6:30 PM", local time. Built by hand: Herdr's runtime doesn't honor toLocaleTimeString's options. */
 /** @param {number} at */
 export function clock(at) {
   const d = new Date(at);
