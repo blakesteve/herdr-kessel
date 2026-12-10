@@ -2,7 +2,7 @@
 // Reading the hook's files and kessel's shared state. Uses herdr, so the
 // views import it; the pure rules it applies are in data.js.
 import * as fs from "fs/promises";
-import { agents, home, readTextFile, setShared, shared } from "herdr";
+import { home, readTextFile, setShared, shared } from "herdr";
 import { afterCopy, afterCopyAll, progressOf, readHandoff, shown } from "./data.js";
 
 /** @typedef {import("./data.js").Handoff} Handoff */
@@ -91,8 +91,7 @@ export function markAllCopied(h) {
  * @param {Map<string, Handoff>} records
  */
 export function visible(records) {
-  const list = agents().map((a) => ({ address: a.address, status: a.status, since: a.since }));
-  return shown([...records.values()], list, dismissed());
+  return shown([...records.values()], dismissed());
 }
 
 /** A handoff without its raw markdown: what travels in an overlay's props.

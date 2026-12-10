@@ -1,10 +1,14 @@
 #!/usr/bin/env node
-// Claude Code Stop hook: when an agent's last message is a handoff, save it
-// for the kessel mod. Writes ~/.config/herdr-kessel/<terminal>.json
-// atomically. Outside Herdr (no HC_TERMINAL_ID) it leaves at once; a
-// message without the HANDOFF banner writes nothing. It never blocks Claude:
-// every path exits 0.
-import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+// Claude Code hook for the kessel mod, on two events:
+// - Stop: when an agent's last message is a handoff, save it to
+//   ~/.config/herdr-kessel/<terminal>.json atomically. A message without the
+//   HANDOFF banner writes nothing.
+// - UserPromptSubmit: someone sent the agent its next message, so its
+//   handoff is done with: remove the file, and the toast goes.
+// A turn that starts any other way (a background task finishing, a subagent)
+// leaves the handoff alone. Outside Herdr (no HC_TERMINAL_ID) it leaves at
+// once. It never blocks Claude: every path exits 0.
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -119,10 +123,15 @@ function main() {
   const terminal = terminalOf(process.env);
   if (!terminal) return;
   const input = JSON.parse(readFileSync(0, "utf8"));
-  if (input?.hook_event_name && input.hook_event_name !== "Stop") return;
+  const dir = join(homedir(), ".config", "herdr-kessel");
+  const event = input?.hook_event_name;
+  if (event === "UserPromptSubmit") {
+    rmSync(join(dir, `${terminal}.json`), { force: true });
+    return;
+  }
+  if (event && event !== "Stop") return;
   const data = record(input, terminal, Date.now());
   if (!data) return;
-  const dir = join(homedir(), ".config", "herdr-kessel");
   mkdirSync(dir, { recursive: true });
   writeAtomic(join(dir, `${terminal}.json`), data);
   try {
