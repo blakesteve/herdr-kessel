@@ -402,6 +402,10 @@ export const TOAST = {
   gap: 14,
   header: 32,
   line: 40,
+  /** The handoff's own words, when no architect line applies: up to two lines. */
+  noteLine: 18,
+  noteLines: 2,
+  notePad: 10,
   row: 40,
   rowGap: 6,
   rows: 5,
@@ -419,7 +423,9 @@ export function frontHeight(h) {
   const T = TOAST;
   const n = h.commands.length;
   const rows = Math.min(n, T.rows);
-  let body = T.header + T.gap + T.line;
+  let body = T.header;
+  const slot = toastSlotHeight(h);
+  if (slot) body += T.gap + slot;
   if (rows) body += T.gap + rows * T.row + (rows - 1) * T.rowGap + (n > T.rows ? T.rowGap + T.more : 0);
   body += T.gap + T.buttons;
   return body + 2 * T.pad + 2;
@@ -466,6 +472,10 @@ export const OVERLAY = {
   header: 38,
   summaryLine: 20,
   summaryLines: 3,
+  /** Opened with Show all: the whole note, scrolling past this many lines. */
+  summaryOpenLines: 10,
+  /** The Show all / Show less row under a note that's cut off. */
+  noteToggle: 22,
   label: 16,
   labelGap: 10,
   sent: 40,
@@ -516,11 +526,91 @@ export function messageHeight(text) {
   return Math.min(O.messageMax, wrappedLines(text, 560, 7.1) * O.messageLine + 28);
 }
 
+/** The handoff's own note as drawn, or "" when it has none or it only repeats the title. @param {Handoff} h */
+export function noteText(h) {
+  if (!h.summary || h.summary === h.title) return "";
+  return plain(h.summary);
+}
+
+/** The overlay note's width and a character's width in px, for measuring it. */
+export const NOTE_MEASURE = { width: OVERLAY.width - 2 * OVERLAY.padX, charPx: 7.2 };
+/** The toast note's: the card less its padding, border and the strip's own padding. */
+export const TOAST_NOTE_MEASURE = { width: TOAST.width - 2 * TOAST.pad - 2 - 24 - 2, charPx: 6.7 };
+
+/**
+ * `text` cut to fit `lines` lines of `width` px, at a word where it can,
+ * with "…" when anything was cut.
+ * @param {string} text @param {{ width: number, charPx: number }} m @param {number} lines
+ * @returns {{ text: string, clipped: boolean }}
+ */
+export function clipToLines(text, m, lines) {
+  const s = String(text ?? "");
+  if (wrappedLines(s, m.width, m.charPx) <= lines) return { text: s, clipped: false };
+  const per = Math.max(1, Math.floor(m.width / m.charPx));
+  /** `part` (the start of `whole`) ended between words: drop a cut-off word, unless that loses over half. @param {string} part @param {string} whole */
+  const atWord = (part, whole) => {
+    if (part.length >= whole.length || /\s/.test(whole[part.length])) return part.trimEnd();
+    const cut = part.replace(/\s+\S*$/, "");
+    return (cut.length > part.length / 2 ? cut : part).trimEnd();
+  };
+  // Lay the text out line by line, as wrappedLines counts it, and stop when the lines are used up.
+  /** @type {string[]} */
+  const kept = [];
+  let left = lines;
+  for (const para of s.split("\n")) {
+    const need = Math.max(1, Math.ceil(para.length / per));
+    if (need <= left) {
+      kept.push(para);
+      left -= need;
+      continue;
+    }
+    // The paragraph that doesn't fit: as much as the lines left hold, with room for the "…".
+    if (left > 0) kept.push(atWord(para.slice(0, left * per - 1), para));
+    else {
+      // The cut falls between paragraphs: the "…" goes on the last one kept, so it needs a free place on its last line.
+      const last = kept.pop();
+      kept.push(last.length % per === 0 ? atWord(last.slice(0, -1), last) : last);
+    }
+    break;
+  }
+  return { text: `${kept.join("\n")}…`, clipped: true };
+}
+
+/** Whether the overlay's note is longer than its closed lines, so it needs Show all. @param {Handoff} h */
+export function noteClipped(h) {
+  const t = noteText(h);
+  return Boolean(t) && wrappedLines(t, NOTE_MEASURE.width, NOTE_MEASURE.charPx) > OVERLAY.summaryLines;
+}
+
+/**
+ * What fills the toast's slot under the header: the architect line (A or B),
+ * else the handoff's own note, else nothing.
+ * @param {Handoff} h @returns {"architect" | "note" | null}
+ */
+export function toastSlot(h) {
+  if (h.architect?.kind === "sent" || h.architect?.kind === "message") return "architect";
+  return noteText(h) ? "note" : null;
+}
+
+/** The toast note's lines: one or two. @param {Handoff} h */
+export function toastNoteLines(h) {
+  return Math.min(TOAST.noteLines, wrappedLines(noteText(h), TOAST_NOTE_MEASURE.width, TOAST_NOTE_MEASURE.charPx));
+}
+
+/** The slot's height in px, 0 when there's none. @param {Handoff} h */
+export function toastSlotHeight(h) {
+  const slot = toastSlot(h);
+  if (slot === "architect") return TOAST.line;
+  if (slot === "note") return 2 * TOAST.notePad + toastNoteLines(h) * TOAST.noteLine;
+  return 0;
+}
+
 /** How many summary lines show under the header (0 when the title says it all).
  * @param {Handoff} h */
 export function summaryLines(h) {
-  if (!h.summary || h.summary === h.title) return 0;
-  return Math.min(OVERLAY.summaryLines, wrappedLines(h.summary, OVERLAY.width - 2 * OVERLAY.padX, 7.2));
+  const t = noteText(h);
+  if (!t) return 0;
+  return Math.min(OVERLAY.summaryLines, wrappedLines(t, NOTE_MEASURE.width, NOTE_MEASURE.charPx));
 }
 
 /** The overlay's natural height for `h`; the dialog is opened at this, capped by the window.
@@ -532,6 +622,7 @@ export function overlayHeight(h, others = 0) {
   if (others) y += O.gap + O.others;
   const s = summaryLines(h);
   if (s) y += 10 + s * O.summaryLine;
+  if (noteClipped(h)) y += 10 + O.noteToggle; // the head's gap, then the toggle row
   if (h.architect?.kind === "sent") y += O.gap + O.sent;
   if (h.architect?.kind === "message") y += O.gap + O.label + O.labelGap + messageHeight(h.architect.text);
   const n = h.commands.length;

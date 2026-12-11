@@ -4,7 +4,7 @@
 // command or an update-dialog button does, and does it. No Herdr import, so
 // node tests every rule here; main.js keeps only the calls into Herdr.
 
-import { OVERLAY, handoffId, overlayHeight, shownKey, toastFrame, toastHeight } from "./data.js";
+import { OVERLAY, handoffId, noteClipped, overlayHeight, shownKey, toastFrame, toastHeight } from "./data.js";
 import { withRanClean } from "./runcards.js";
 
 /** @typedef {import("./data.js").Handoff} Handoff */
@@ -85,7 +85,27 @@ export function overlayKey(keystroke) {
   return keystroke === "enter" ? { kind: "copyNext" }
     : keystroke === "left" ? { kind: "page", by: 1 }
       : keystroke === "right" ? { kind: "page", by: -1 }
-        : null;
+        : keystroke === "s" ? { kind: "toggleNote" }
+          : null;
+}
+
+/**
+ * Whether the note is open for `h`. The overlay keeps the id of the one
+ * handoff whose note is open, so the toggle resets for any other.
+ * @param {string | null} openId @param {Handoff | null} h
+ */
+export function noteOpen(openId, h) {
+  return Boolean(h) && openId === handoffId(h);
+}
+
+/** Whether S (or the toggle) has anything to do: `h` has a note long enough to cut. @param {Handoff | null} h */
+export function canToggleNote(h) {
+  return Boolean(h) && noteClipped(h);
+}
+
+/** The open id after Show all or Show less on `h`. @param {string | null} openId @param {Handoff} h */
+export function toggleNote(openId, h) {
+  return noteOpen(openId, h) ? null : handoffId(h);
 }
 
 /**
