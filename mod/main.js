@@ -37,12 +37,12 @@ import {
 } from "./store.js";
 import {
   afterInstallEnded, barWidthFor, canToggleNote, dialogSize, folderChange, historyNatural, isLive, motionOn, noteOpen, overlayCommand, overlayKey,
-  followStep, overlayNatural, pageTo, paletteAction, pickShown, progressWithRuns, roleOf, toastList, toastPlan, toggleNote, updateButtonAction,
+  followStep, misSized, overlayNatural, pageTo, paletteAction, pickShown, progressWithRuns, roleOf, toastList, toastPlan, toggleNote, updateButtonAction,
   updateOpening, zoomOf,
 } from "./plan.js";
 import { MOTION, overlayCard, sharingCard, toastStack, updateDialog } from "./ui.js";
 import { BUTTONS_KEY, BUTTON_EVERY_MS, PRESS_KEY, buttonsStep, freshPress, listedAsAddon, stripButton } from "./strip.js";
-import { KEYS, buttonsKey, dialogWords, enterButton, updateCardFor, updateDialogSize } from "./update.js";
+import { KEYS, UPDATE, buttonsKey, dialogWords, enterButton, updateCardFor, updateDialogSize } from "./update.js";
 import {
   checkIfDue, checksOn, dismissCard, forgetInstall, installState, installUpdate, lastChecked, loadCache, refreshLocal, setChecks, updateKey,
 } from "./updater.js";
@@ -562,7 +562,18 @@ export default class Kessel extends View {
     /** @type {import("./update.js").Installed | null} */
     this.installed = start.installed;
     this.checking = start.checking;
+    // The window's height in mod px, for the layout: the header gives way in a short one (update.js heroHeight).
+    const want = dialogSize(UPDATE.width, UPDATE.height, zoom(), viewport()).height;
+    this.room = (typeof p.height === "number" && p.height > 0 ? p.height : want) / zoom();
     if (checking()) return;
+    // Opened at another size than it needs (an older kessel sized it for its own
+    // words, as #8 did when its install landed): reopen at the right size, as it is.
+    if (misSized(p.height, want)) {
+      openUpdate({ check: this.check, installed: this.installed, checkNow: this.checking });
+      this.closed = true;
+      closeOverlay(p.overlay);
+      return;
+    }
     this.focus.focus();
     cx.spawn(async () => { await readMotion(); });
     if (start.follow) this.followInstall(cx);
@@ -682,7 +693,7 @@ export default class Kessel extends View {
       if (seen !== this.buttonsSeen) { this.buttonsSeen = seen; this.buttonsChangedAt = Date.now(); }
       return div().id("kessel-update-keys").size_full().track_focus(this.focus)
         .on_key_down((e, cx2) => this.updateKey(e, cx2))
-        .child(updateDialog(w, p, f, (id, cx2) => this.updateButton(id, cx2)));
+        .child(updateDialog(w, p, f, (id, cx2) => this.updateButton(id, cx2), this.room));
     }
     if (this.role === "toast") {
       // Sharing the screen: no handoff shows, even before the watcher's next

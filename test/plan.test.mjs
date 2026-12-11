@@ -237,3 +237,15 @@ test("followStep: a dialog follows an install until it ends, even one slow to ta
   // It never started (a held lock): it returned without a record.
   assert.equal(followStep({ running: false, seen: false, returned: true }), "ended");
 });
+
+test("misSized: a dialog opened at another size than it needs reopens itself (an older kessel sized it for its own words)", async () => {
+  const { misSized } = await import("../mod/plan.js");
+  // kessel #8 reopened the Landed dialog at 248 px, sized for #8's words; #9 draws 600.
+  assert.equal(misSized(248, 600), true);
+  assert.equal(misSized(600, 600), false);
+  assert.equal(misSized(590, 600), false, "a rounding off by a few px is no reason to reopen");
+  assert.equal(misSized(620, 600), true);
+  // No height in the props (opened by hand): nothing to compare, so no reopen and no loop.
+  assert.equal(misSized(undefined, 600), false);
+  assert.equal(misSized(Number.NaN, 600), false);
+});

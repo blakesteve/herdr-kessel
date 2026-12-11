@@ -468,19 +468,28 @@ export function installingRecord(target, step, now) {
 // The update dialog's size, from what it says --------------------------------
 
 /** The update dialog's measures, in px. It keeps one size in every state, so it never jumps or reopens: its body scrolls. */
-export const UPDATE = { width: 520, height: 600, heroText: 96, pad: 24, dot: 26, step: 58, buttons: 40 };
+export const UPDATE = { width: 520, height: 600, heroText: 96, pad: 24, dot: 26, step: 58, buttons: 40, foot: 14 + 40 + 24 };
+
+/** The least of the body a short window keeps above the buttons, before the header gives way to its title alone. */
+const BODY_MIN = 64;
 
 /**
  * The header's height for each state, in px: the dialog keeps its size, and
  * the header takes the room the body doesn't need. What's new needs the most
  * body; the install's three steps need little, so the scene grows while it
  * runs and stays grown once landed; a failure needs room for git's words.
- * @param {string} kind DialogWords.kind
+ *
+ * `room` is the height the dialog actually has. It is UPDATE.height, unless
+ * the window is shorter: an older kessel can open this dialog at the size
+ * its own words needed (kessel #8 reopened Landed at 248 px as the install
+ * replaced its files). Then the header gives way first, down to its title,
+ * so the buttons always show and the dialog can always be closed.
+ * @param {string} kind DialogWords.kind @param {number} [room]
  */
-export function heroHeight(kind) {
-  if (kind === "installing" || kind === "done") return 300;
-  if (kind === "failed") return 140;
-  return 196;
+export function heroHeight(kind, room = UPDATE.height) {
+  const want = kind === "installing" || kind === "done" ? 300 : kind === "failed" ? 140 : 196;
+  const free = Math.max(0, room - UPDATE.foot);
+  return Math.max(0, Math.min(want, Math.max(free - BODY_MIN, Math.min(UPDATE.heroText, free))));
 }
 
 /** The update dialog's size in px. */

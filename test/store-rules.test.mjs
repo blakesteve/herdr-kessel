@@ -141,3 +141,19 @@ test("isMainButton: the last button, unless it only closes", () => {
   assert.equal(isMainButton([{ id: "close", label: "Not now" }, { id: "install", label: "Install" }], 0), false);
   assert.equal(isMainButton([{ id: "close", label: "Done" }], 0), false);
 });
+
+test("heroHeight: in a window shorter than the dialog, the header gives way so the buttons always show", () => {
+  const foot = UPDATE.foot;
+  assert.ok(Number.isFinite(foot) && foot >= UPDATE.buttons, "the footer's height is known");
+  for (const kind of ["ready", "installing", "done", "failed", "current"]) {
+    for (const room of [248, 300, 420, 540, UPDATE.height]) {
+      const hero = heroHeight(kind, room);
+      assert.ok(hero + foot <= room, `${kind} in ${room}: header ${hero} leaves no room for the buttons`);
+      assert.ok(hero >= Math.min(UPDATE.heroText, room - foot), `${kind} in ${room}: the title still shows`);
+    }
+    // In the full dialog, the header is as designed.
+    assert.equal(heroHeight(kind, UPDATE.height), heroHeight(kind));
+  }
+  // The 248 px window kessel #8 opened for Landed: the title, the buttons, and some of the steps.
+  assert.ok(248 - heroHeight("done", 248) - foot >= 60);
+});
