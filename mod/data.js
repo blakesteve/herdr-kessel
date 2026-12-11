@@ -10,7 +10,7 @@ export const VERSION = 1;
  * @typedef {{ kind: "sent", line: string } | { kind: "message", text: string }} Architect
  * @typedef {{
  *   v: number, terminal: string, at: number, app: string, title: string, summary: string,
- *   architect: Architect | null, commands: string[], waits?: Wait[], after: string,
+ *   architect: Architect | null, commands: string[], waits?: Wait[], after: string, source?: "run", runCards?: any[],
  *   cwd: string | null, branch: string | null, model: string | null,
  * }} Handoff
  * @typedef {Record<string, number>} Dismissed terminal to the `at` of the handoff dismissed
@@ -25,6 +25,8 @@ export const VERSION = 1;
 export const UNDO_MS = 6000;
 /** How many handoffs' copy progress kessel keeps (history keeps 50). */
 export const PROGRESS_KEEP = 60;
+/** Run-card views keep progress apart, so many of them never push out a handoff's. */
+export const RUN_PROGRESS_KEEP = 10;
 
 /** A handoff's id: its agent and when it handed off. Unique, and the same in history.
  * @param {{ terminal: string, at: number }} h */
@@ -149,10 +151,13 @@ export function withProgress(all, h, p) {
     if (v && typeof v.at === "number") byId[k.includes("@") ? k : handoffId({ terminal: k, at: v.at })] = v;
   }
   byId[handoffId(h)] = p;
-  const entries = Object.entries(byId)
-    .sort((a, b) => b[1].at - a[1].at)
-    .slice(0, PROGRESS_KEEP);
-  return Object.fromEntries(entries);
+  const newest = (/** @type {[string, Progress][]} */ list, /** @type {number} */ n) => list.sort((a, b) => b[1].at - a[1].at).slice(0, n);
+  const all2 = Object.entries(byId);
+  const isRun = (/** @type {string} */ k) => k.startsWith("run-");
+  return Object.fromEntries([
+    ...newest(all2.filter(([k]) => !isRun(k)), PROGRESS_KEEP),
+    ...newest(all2.filter(([k]) => isRun(k)), RUN_PROGRESS_KEEP),
+  ]);
 }
 
 /**

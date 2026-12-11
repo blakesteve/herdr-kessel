@@ -63,6 +63,7 @@ function tile(app, size, radius, text) {
 /** "demo-app · demo/branch · done 5:52 PM" */
 /** @param {Handoff} h @param {boolean} withBranch */
 function subline(h, withBranch) {
+  if (h.source === "run") return `${h.app} · Run cards on the rail · opened ${clock(h.at)}`;
   const day = dayLabel(h.at, Date.now());
   return [h.app, withBranch ? h.branch : null, `done ${day ? `${day}, ` : ""}${clock(h.at)}`].filter(Boolean).join(" · ");
 }
@@ -352,6 +353,20 @@ function pagerRow(pg, p) {
       .text_size(12).text_color(p.dim).hover((st) => st.bg(p.hover).text_color(p.soft)).child("Back to waiting"), () => pg.back())));
 }
 
+/**
+ * The overlay while the screen is shared (scruffyherdr's share mode): no
+ * command shows until sharing ends.
+ * @param {Palette} p @param {Fonts} f @param {() => void} onClose
+ */
+export function sharingCard(p, f, onClose) {
+  return v_flex().w_full().h_full().rounded(22).border(1).border_color(p.edge).bg(p.cardSolid)
+    .font_family(f.ui).text_color(p.ink).justify_center().items_center().gap(8).p(28)
+    .child(div().text_size(15).font_weight(600).child("Hidden while you share your screen"))
+    .child(div().text_size(12.5).text_color(p.muted).child("The commands come back when sharing ends."))
+    .child(button("sharing-close", div().mt(6).px(14).py(7).rounded(10).border(1).border_color(p.edge)
+      .text_size(12.5).font_weight(600).text_color(p.soft).hover((st) => st.bg(p.hover)).child("Close"), () => onClose()));
+}
+
 /** A small uppercase section label.
  * @param {Palette} p @param {string | null} lead @param {import("gpui-kit").Color | null} leadColor
  * @param {string} words @param {string | null} right */
@@ -378,7 +393,8 @@ function kbd(p, text) {
  * @param {Fonts} f
  * @param {{ flash: string | null, height: number | null, barWidth: number, copy: (i: number, cx: Cx) => void, copyAll: (cx: Cx) => void,
  *   copyMessage: (cx: Cx) => void, pick: (h: Handoff, cx: Cx) => void, dismiss: () => void,
- *   scenes: boolean, live: boolean, earlierCount: number, openHistory: () => void, pager: Pager | null }} on
+ *   scenes: boolean, live: boolean, earlierCount: number, openHistory: () => void, pager: Pager | null,
+ *   results?: ({ kind: "clean" } | { kind: "failed", exit: number } | { kind: "running" } | null)[] | null }} on
  */
 export function overlayCard(h, others, pr, p, f, on) {
   const O = OVERLAY;
@@ -451,7 +467,11 @@ export function overlayCard(h, others, pr, p, f, on) {
       const isDone = pr.done.includes(i);
       const isNext = firstUndone(pr, n) === i;
       const line = firstLine(cmd);
-      const tag = on.flash === `cmd:${i}` ? "copied" : isDone ? "copied" : isNext ? "copy" : "";
+      // A Run card's last run, when the rail opened them: ran clean, failed, or running.
+      const res = on.results?.[i] ?? null;
+      const ran = res?.kind === "clean" ? "ran ✓" : res?.kind === "failed" ? `exit ${res.exit}` : res?.kind === "running" ? "running" : null;
+      const tag = on.flash === `cmd:${i}` ? "copied" : ran ?? (isDone ? "copied" : isNext ? "copy" : "");
+      const tagColor = res?.kind === "failed" ? p.warm : res?.kind === "running" ? p.soft : isDone || tag === "copied" ? p.good : p.accentInk;
       return button(`cmd-${i}`, h_flex().h(O.row).flex_none().items_center().gap(12).rounded(12).border(1)
         .border_color(isNext ? p.accent : p.rowEdge).bg(isNext ? p.accentWash : p.row).px(12)
         .hover((st) => st.border_color(p.accent))
@@ -459,7 +479,7 @@ export function overlayCard(h, others, pr, p, f, on) {
         .child(numberBox(p, i, isDone, isNext, 22, 7, 11))
         .child(div().flex_1().min_w(0).truncate().font_family(f.mono).text_size(12.5).text_color(isDone ? p.dim : p.ink).child(line.text))
         .when(line.more > 0, (el) => el.child(div().flex_none().text_size(11).text_color(isNext ? p.soft : p.dim).child(`+${line.more} lines`)))
-        .child(div().flex_none().w(44).text_size(11.5).font_weight(600).text_color(isDone || tag === "copied" ? p.good : p.accentInk).child(tag)),
+        .child(div().flex_none().min_w(44).text_size(11.5).font_weight(600).text_color(tagColor).child(tag)),
       (_e, cx) => on.copy(i, cx));
     });
     body.child(v_flex().id("run").flex_none().gap(O.labelGap)

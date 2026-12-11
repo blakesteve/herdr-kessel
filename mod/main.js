@@ -15,15 +15,19 @@
 // - "update": the update dialog (update.js decides, updater.js runs git).
 import { View, div } from "gpui-kit";
 import {
-  checking, closeOverlay, exec, fonts, home, nextCommand, openOverlay, props, run, settings, shared, theme, watchFolder,
+  checking, closeOverlay, exec, fonts, home, nextCommand, openOverlay, props, run, setShared, settings, shared, theme, watchFolder,
 } from "herdr";
+import {
+  MODEL_KEY, OFFER_EVERY_MS, OFFER_KEY, REQUEST_KEY, SHARE_KEY, cardsFor, freshRequest, kitLive, offerStep, refreshCards, runHandoff, runResult,
+  sharing, withRanClean,
+} from "./runcards.js";
 import { OVERLAY, chain, copyAllPlan, copyText, handoffId, nextStep, overlayHeight, shownKey, toastFrame, toastHeight } from "./data.js";
 import { fontsFor, palette } from "./look.js";
 import {
   dismiss, folder, loadAll, loadHistory, loadOne, markCopied, markHeld, markManyCopied, pendingUndo, progress, scenesOn, setScenes, slim,
   undoDismiss, visible,
 } from "./store.js";
-import { MOTION, overlayCard, toastStack, updateDialog, updateDialogSize } from "./ui.js";
+import { MOTION, overlayCard, sharingCard, toastStack, updateDialog, updateDialogSize } from "./ui.js";
 import { cardWords, dialogWords } from "./update.js";
 import {
   cardDismissed, checkIfDue, checksOn, dismissCard, forgetInstall, installState, installUpdate, lastChecked, loadCache,
@@ -180,12 +184,51 @@ function copyAndFlash(view, key, text, cx) {
 /** @typedef {import("gpui-kit").Context} Cx */
 
 /**
+ * The Run cards the rail asked for, read from scruffyherdr's model now.
+ * @param {import("./runcards.js").Request} req
+ */
+function runCardsNow(req) {
+  const found = cardsFor(shared(MODEL_KEY), req);
+  return found ? { h: runHandoff(found, req), cards: found.cards } : null;
+}
+
+/**
+ * A handoff's progress; for Run cards, with the ones that ran clean marked
+ * done as if copied.
+ * @param {Handoff} h
+ */
+function progressFor(h) {
+  const cards = /** @type {any} */ (h).runCards;
+  return Array.isArray(cards) ? withRanClean(progress(h), cards) : progress(h);
+}
+
+/**
+ * Opens the overlay on a Claude's Run cards, as the rail's ⤢ kessel asked.
+ * @param {import("./runcards.js").Request} req
+ */
+export function openRun(req) {
+  const now = runCardsNow(req);
+  if (!now) return null;
+  const z = zoom();
+  const vp = viewport();
+  if (open.id) closeOverlay(open.id);
+  open.id = openOverlay({
+    mod: "kessel", kind: "dialog", frame: "none",
+    width: Math.min(OVERLAY.width * z, vp.width - 32),
+    height: Math.min(overlayHeight(now.h, 0) * z, vp.height * 0.9),
+    // The cards go along as they were at the click, so their order holds.
+    props: { role: "overlay", run: req, cards: now.cards, name: now.h.app },
+  });
+  return open.id;
+}
+
+/**
  * Copy all: the commands not yet copied up to the next wait, joined with &&.
  * Marks them copied and returns the text, or null when all are copied.
  * @param {Handoff} h
  */
 function copyStretch(h) {
-  const plan = copyAllPlan(h, progress(h));
+  const plan = copyAllPlan(h, progressFor(h));
   if (!plan.indices.length) return null;
   markManyCopied(h, plan.indices);
   return chain(plan.indices.map((i) => h.commands[i]));
@@ -233,6 +276,15 @@ export default class Kessel extends View {
     this.toast = null;
     /** @type {string} what the toast window was last opened for */
     this.toastKey = "";
+    /** When this watcher started: a Run-cards request from before it is stale. */
+    this.startedAt = Date.now();
+    /** @type {number | null} the last request acted on */
+    this.lastRunAt = null;
+    /** @type {number | null} the at of this watcher's offer, so it withdraws only its own */
+    this.offerAt = null;
+    /** scruffyherdr's model as kessel found it, to tell a running kit from a saved one */
+    this.kitSnap = JSON.stringify(shared(MODEL_KEY) ?? null);
+    this.kitLive = false;
     if (checking()) return;
     cx.spawn(async (acx) => {
       this.records = await loadAll();
@@ -268,6 +320,11 @@ export default class Kessel extends View {
     });
     // Agents' turns and dismissals arrive by render; the timer settles the toast between them.
     cx.timer.every(1500, () => this.sync());
+    // scruffyherdr's Run cards: offer ⤢ kessel while its model is there, and
+    // answer the rail's clicks. Without scruffyherdr, neither writes anything.
+    this.announce();
+    cx.timer.every(OFFER_EVERY_MS, () => this.announce());
+    cx.timer.every(300, () => this.answerRun());
     // Updates: the cached answer at once, a check when one is due, and
     // then a look every half hour at whether one is due. Never in the way:
     // each runs in its own task, and git has its own time limits.
@@ -286,6 +343,7 @@ export default class Kessel extends View {
       for (;;) {
         const c = await nextCommand();
         if (c === "stop") {
+          this.withdraw();
           // Close the toast and this window, which then stays closed.
           if (this.toast) closeOverlay(this.toast);
           this.toast = null;
@@ -305,9 +363,36 @@ export default class Kessel extends View {
     });
   }
 
+  /** Offers ⤢ kessel on the rail, fresh, while scruffyherdr's model is there. */
+  announce(stopping = false) {
+    const model = shared(MODEL_KEY);
+    this.kitLive = kitLive(this.kitLive, this.kitSnap, model);
+    const step = offerStep({ live: this.kitLive, mineAt: this.offerAt, standing: shared(OFFER_KEY), now: Date.now(), stopping });
+    if (!step.write) return;
+    setShared(OFFER_KEY, step.value);
+    this.offerAt = step.value?.at ?? null;
+  }
+
+  /** Takes the offer back, if this watcher made it. */
+  withdraw() {
+    this.announce(true);
+  }
+
+  /** Opens the Run cards the rail asked for, once per request, never while sharing. */
+  answerRun() {
+    const req = freshRequest(shared(REQUEST_KEY), { startedAt: this.startedAt, lastAt: this.lastRunAt, now: Date.now() });
+    if (!req) return;
+    this.lastRunAt = req.at;
+    if (!sharing(shared(SHARE_KEY))) openRun(req);
+  }
+
   /** Opens, moves or closes the toast window to match what should show. */
   sync() {
-    const list = visible(this.records);
+    // Until scruffyherdr shows it's running, look on every tick, so ⤢ kessel
+    // appears soon after it does rather than at the next 15 s offer.
+    if (!this.kitLive) this.announce();
+    // Sharing the screen: no real command shows, so the toast goes until it ends.
+    const list = sharing(shared(SHARE_KEY)) ? [] : visible(this.records);
     const update = updateCard();
     // A dismissal's Undo, while it lasts and its handoff is still here to bring back.
     const u = pendingUndo();
@@ -328,6 +413,7 @@ export default class Kessel extends View {
   }
 
   async close() {
+    if (this.role === "watch") this.withdraw();
     if (this.role === "watch" && this.toast) closeOverlay(this.toast);
     if (this.role === "overlay" && open.id === props()?.overlay) open.id = null;
     if (this.role === "update" && updateOpen.id === props()?.overlay) updateOpen.id = null;
@@ -340,6 +426,8 @@ export default class Kessel extends View {
   /** @param {Cx} cx */
   initOverlay(cx) {
     this.terminal = props()?.terminal ?? null;
+    /** @type {import("./runcards.js").Request | null} the Run cards this overlay shows, when the rail opened it */
+    this.run = props()?.run ?? null;
     /** @type {boolean} paging through history rather than showing what waits */
     this.paging = Boolean(props()?.history);
     /** @type {string | null} the id of the handoff shown while paging */
@@ -367,6 +455,7 @@ export default class Kessel extends View {
 
   /** @param {Cx} cx */
   copyAll(cx) {
+    if (sharing(shared(SHARE_KEY))) return;
     const { h } = this.current();
     if (!h || !h.commands.length) return;
     const text = copyStretch(h);
@@ -375,6 +464,13 @@ export default class Kessel extends View {
 
   /** The handoff the overlay shows: the one asked for, else the newest. */
   current() {
+    if (this.run) {
+      /** @type {import("./runcards.js").RunCard[]} */
+      const cards = refreshCards(props()?.cards ?? [], shared(MODEL_KEY), this.run.address);
+      if (!cards.length) return { h: null, others: /** @type {Handoff[]} */ ([]), cards };
+      const h = runHandoff({ name: props()?.name ?? this.run.address, cards }, this.run);
+      return { h: /** @type {Handoff} */ ({ ...h, source: "run", runCards: cards }), others: /** @type {Handoff[]} */ ([]), cards };
+    }
     if (this.paging) {
       const i = Math.max(0, this.history.findIndex((x) => handoffId(x) === this.pageId));
       return { h: this.history[i] ?? null, others: /** @type {Handoff[]} */ ([]), index: i };
@@ -403,9 +499,10 @@ export default class Kessel extends View {
 
   /** @param {Cx} cx */
   copyNext(cx) {
+    if (sharing(shared(SHARE_KEY))) return;
     const { h } = this.current();
     if (!h || !h.commands.length) return;
-    const step = nextStep(h, progress(h));
+    const step = nextStep(h, progressFor(h));
     if (step.kind === "copy") this.copyCommand(h, step.i, cx);
     else if (step.kind === "hold") {
       // The first ↵ at a wait shows it; the next one goes past.
@@ -507,8 +604,10 @@ export default class Kessel extends View {
     if (this.role === "watch" || this.role === "launch") return div().size(2);
     if (this.role === "update") return updateDialog(this.updateWords(), p, f, (id, cx2) => this.updateButton(id, cx2));
     if (this.role === "toast") {
+      // Sharing the screen: no handoff shows, even before the watcher's next
+      // tick reopens this toast without them; an update or Undo card still does.
       /** @type {Handoff[]} */
-      const list = props()?.list ?? [];
+      const list = sharing(shared(SHARE_KEY)) ? [] : props()?.list ?? [];
       const update = props()?.update ?? null;
       const undo = props()?.undo ?? null;
       if (!list.length && !update && !undo) return div().size(2);
@@ -531,14 +630,19 @@ export default class Kessel extends View {
         },
       });
     }
+    if (sharing(shared(SHARE_KEY))) {
+      // Sharing the screen: no real command shows while it lasts.
+      return div().id("kessel-overlay").size_full().child(sharingCard(p, f, () => closeOverlay(props().overlay)));
+    }
     const cur = this.current();
     const { h, others } = cur;
-    const pr = h ? progress(h) : null;
+    const pr = h ? progressFor(h) : null;
     const waiting = visible(this.records);
     const card = overlayCard(h, others, pr, p, f, {
       scenes: scenesOn(),
+      results: this.run ? (cur.cards ?? []).map(runResult) : null,
       live: Boolean(h) && waiting.some((w) => handoffId(w) === handoffId(h)),
-      earlierCount: this.history.length,
+      earlierCount: this.run ? 0 : this.history.length,
       openHistory: () => openHistory(this.history, h ? handoffId(h) : null),
       pager: this.paging ? {
         index: cur.index ?? 0,

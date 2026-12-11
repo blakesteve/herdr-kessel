@@ -235,6 +235,33 @@ palette stands. kessel's space scenes are its own, drawn in code, and stay
 inside its cards, so they sit beside scruffyherdr's background rather than
 over it.
 
+### Run cards from scruffyherdr's rail
+
+scruffyherdr turns the commands a Claude asks you to run into Run cards on
+its rail. With scruffyherdr v0.1.64 or later and its config `run_cards` on,
+kessel offers to open them: a Claude with two or more Run cards gets a
+**⤢ kessel** button on its `▶ RUNS` line, and a click opens those cards in
+kessel's overlay, in the rail's order, with kessel's numbering, exact copy,
+↵ and Copy all. A card that ran clean from the rail shows **ran ✓** and
+counts as done, so ↵ and Copy all pass over it; a failed one shows its exit
+code, and one still going shows **running**.
+
+- kessel offers the button only while its watcher runs and scruffyherdr is
+  running: it stamps `kit.addon.runOpen` every 15 seconds and clears it when
+  it stops, so the button goes within a minute of kessel stopping. Herdr keeps
+  shared state across restarts, so kessel waits to see scruffyherdr's model
+  change before it offers; a model left behind by an uninstall gets no offer.
+- The overlay keeps the cards it opened with, in their order, and follows
+  each one's result as it runs. A card the Claude drops meanwhile stays put.
+- It reads the cards from scruffyherdr's model and never writes them.
+- **Sharing your screen** (scruffyherdr's share mode): kessel hides every
+  real command. The toast drops its handoffs and the overlay says so, until
+  sharing ends.
+- Without scruffyherdr, none of this runs and kessel writes none of its keys.
+
+scruffyherdr's own Run report (the prompt it types into a session when a
+card's run ends) isn't a reply, so it doesn't clear a handoff.
+
 ## Remove it
 
 1. Run **Kessel: stop watching for handoffs** from Herdr's palette. It closes

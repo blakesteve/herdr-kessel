@@ -32,8 +32,8 @@ const PEAKS = {
 const PAIRS = {
   glass: ["ink", "soft", "muted", "dim", "good", "accentInk", "warm", "goodInk", "warmInk"],
   well: ["soft", "muted"],
-  row: ["ink", "dim", "good", "accentInk"],
-  accentWash: ["ink", "soft", "good", "accentInk"],
+  row: ["ink", "dim", "good", "accentInk", "warm", "soft"],
+  accentWash: ["ink", "soft", "good", "accentInk", "warm"],
   hover: ["soft"],
   goodWash: ["goodInk"],
   warmWash: ["warm", "warmInk"],
