@@ -12,7 +12,9 @@
 | scruffyherdr's Run report (`[herdr-kit] ▶ Run`) no longer clears a handoff as if it were a reply | Merged in #5 |
 | scruffyherdr's rail opens a Claude's Run cards in kessel (⤢ kessel, scruffyherdr v0.1.64): ran-clean cards ticked, failures with their exit code, commands hidden in share mode | Merged in #6 |
 | Honest coverage of every `mod/` and `hook/` file with a floor, the views' decisions moved into tested pure modules, and CI on every pull request | Merged in #7 |
-| A long note in the overlay is cut with an ellipsis and opens with Show all (or S); the toast shows the handoff's own words when no architect line applies, never "No note for the architect" | On `bb/handoff-text-fixes` |
+| A long note in the overlay is cut with an ellipsis and opens with Show all (or S); the toast shows the handoff's own words when no architect line applies, never "No note for the architect" | Merged in #8 |
+| A ⬆ kessel button on herdr-scruffy's strip while an update waits (kessel owns `kit.addon.buttons`, and stays inert in the layout block herdr-scruffy's install gives an add-on); the update dialog rebuilt with a scene header, what's new, steps (fetch, jump, reload) with ✓, a spinner and ↻, eased motion, a failure state with git's words and Try again, and Enter guarded against a double press | On `bb/strip-update-button` |
+| herdr-scruffy draws any running mod's strip buttons, as it does `kit.addon.runOpen`, so kessel needn't be listed in `addons` | Asked of Chris |
 | A toast when an agent ends its turn on a question, not only on a handoff | Proposed, not briefed |
 | Releases or tags, so the updater can show a version rather than a commit count | Open: the updater compares the clone with `origin/main` until tags exist |
 | Linux and Windows: the hook and the mod are plain Node and JS; the tests run on Linux in CI, but the mod is only tried in Herdr on macOS, and the reduced-motion read is macOS only | Open |

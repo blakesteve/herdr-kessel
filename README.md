@@ -99,7 +99,7 @@ UI font, else Geist.
 | S | the overlay | Show all of a long note, or show less (only when it's cut off) |
 | Esc | the overlay | Close it; the handoff stays |
 
-⌘⇧O is free in Herdr's default keys and in scruffyherdr's. To pick another,
+⌘⇧O is free in Herdr's default keys and in herdr-scruffy's. To pick another,
 change the line in `keys.json`. `kessel.next` and `kessel.all` (copy the next
 command, copy all) can be bound too, for example
 `"cmd-shift-;": "kessel.next"`; they act on the open overlay.
@@ -178,7 +178,7 @@ and other languages don't.
   model and the time. It keeps a copy in `~/.config/herdr-kessel/history/`
   (the newest 50 handoffs, none older than 30 days). When you send that agent
   a message (`UserPromptSubmit`), it removes the live file; the copy in
-  history stays. A prompt scruffyherdr types for the agent when a Run card's
+  history stays. A prompt herdr-scruffy types for the agent when a Run card's
   command ends (it starts `[herdr-kit] ▶ Run`) isn't a reply, so the handoff
   stays. It always exits 0, and it never blocks Claude. Everything it
   writes stays in `~/.config/herdr-kessel/`, never in the clone.
@@ -206,11 +206,28 @@ date with `origin/main`. It does that for you, and only when you say so.
   puts it away until a newer update arrives (or, for one it can't install,
   until your clone's standing changes). Between fetches it follows your clone
   locally, so a pull by hand or a branch switch updates the card at once.
-- **You choose.** Click the card (or run **Kessel: check for an update**) to
-  see the commits waiting and whether Herdr needs a restart after. **Install
-  update** fast-forwards the clone to exactly the commit shown, after checking
-  again that nothing moved. Nothing installs by itself, and closing the dialog
-  doesn't stop an install that has started.
+- **You choose.** Click the card, kessel's **⬆ kessel** button on
+  herdr-scruffy's strip (below), or run **Kessel: check for an update** to
+  see what's new: the commits waiting, one line each with their PR number,
+  under the maw (kessel's ringed black hole) and the commit it goes
+  `from → to`, and
+  whether Herdr needs a restart after. **Install update** fast-forwards the
+  clone to exactly the commit shown. Nothing installs by itself.
+- **You see each step.** The dialog walks through them with a circle each,
+  joined by a line that fills as each is done: **Fetching main** again,
+  **Making the jump** (the fast-forward, only if nothing moved since the
+  dialog showed it), then **Reloading kessel**. A step under way spins, a
+  done one shows ✓, and one that needs Herdr restarted shows ↻ with
+  **Restart Herdr**. The scene grows while the install runs, and brightens
+  when it lands. Closing the dialog doesn't stop an install, and a
+  dialog opened again, or reloaded by the install itself, picks it up at the
+  step it's on. Enter takes the main button (not in the moment the buttons
+  change, so a double press can't install by accident); Esc closes. With
+  reduced motion on, nothing eases, slides or spins.
+- **A failure says what failed.** The step that stopped shows !, the dialog
+  says in plain words what happened and whether the clone changed, shows
+  what git said, and offers **Try again**, which checks afresh and installs
+  what it finds.
 - **It only checks a kessel clone.** The repo must be the one whose `mod/` the
   link points into and must hold the hook, so a mod copied into a folder some
   other repo tracks (dotfiles keeping `~/.config`) is never offered an update.
@@ -228,21 +245,22 @@ To turn checks off, run **Kessel: turn update checks off** from the palette;
 **Kessel: turn update checks on** brings them back. You can always update by
 hand with `git pull --ff-only` in the clone.
 
-## With scruffyherdr
+## With herdr-scruffy
 
-kessel's look is made to sit in [scruffyherdr](https://github.com/ball42/scruffyherdr)
-(MIT), and borrows its starry glass: dark cards, a violet accent, Inter and
-JetBrains Mono. kessel doesn't need it. When scruffyherdr is installed, kessel
-reads the scene's tones it publishes in Herdr's shared state (`kit.tones`) and
-takes the scene's warm color for the B accent; without it, kessel's own
-palette stands. kessel's space scenes are its own, drawn in code, and stay
-inside its cards, so they sit beside scruffyherdr's background rather than
-over it.
+kessel's look is made to sit in
+[herdr-scruffy](https://github.com/ball42/herdr-scruffy) (MIT; it was called
+scruffyherdr until v0.1.69), and borrows its starry glass: dark cards, a
+violet accent, Inter and JetBrains Mono. kessel doesn't need it. When
+herdr-scruffy is installed, kessel reads the scene's tones it publishes in
+Herdr's shared state (`kit.tones`) and takes the scene's warm color for the B
+accent; without it, kessel's own palette stands. kessel's space scenes are its
+own, drawn in code, and stay inside its cards, so they sit beside
+herdr-scruffy's background rather than over it.
 
-### Run cards from scruffyherdr's rail
+### Run cards from herdr-scruffy's rail
 
-scruffyherdr turns the commands a Claude asks you to run into Run cards on
-its rail. With scruffyherdr v0.1.64 or later and its config `run_cards` on,
+herdr-scruffy turns the commands a Claude asks you to run into Run cards on
+its rail. With herdr-scruffy v0.1.64 or later and its config `run_cards` on,
 kessel offers to open them: a Claude with two or more Run cards gets a
 **⤢ kessel** button on its `▶ RUNS` line, and a click opens those cards in
 kessel's overlay, in the rail's order, with kessel's numbering, exact copy,
@@ -250,21 +268,57 @@ kessel's overlay, in the rail's order, with kessel's numbering, exact copy,
 counts as done, so ↵ and Copy all pass over it; a failed one shows its exit
 code, and one still going shows **running**.
 
-- kessel offers the button only while its watcher runs and scruffyherdr is
+- kessel offers the button only while its watcher runs and herdr-scruffy is
   running: it stamps `kit.addon.runOpen` every 15 seconds and clears it when
   it stops, so the button goes within a minute of kessel stopping. Herdr keeps
-  shared state across restarts, so kessel waits to see scruffyherdr's model
+  shared state across restarts, so kessel waits to see herdr-scruffy's model
   change before it offers; a model left behind by an uninstall gets no offer.
 - The overlay keeps the cards it opened with, in their order, and follows
   each one's result as it runs. A card the Claude drops meanwhile stays put.
-- It reads the cards from scruffyherdr's model and never writes them.
-- **Sharing your screen** (scruffyherdr's share mode): kessel hides every
+- It reads the cards from herdr-scruffy's model and never writes them.
+- **Sharing your screen** (herdr-scruffy's share mode): kessel hides every
   real command. The toast drops its handoffs and the overlay says so, until
   sharing ends.
-- Without scruffyherdr, none of this runs and kessel writes none of its keys.
+- Without herdr-scruffy, none of this runs and kessel writes none of its keys.
 
-scruffyherdr's own Run report (the prompt it types into a session when a
+herdr-scruffy's own Run report (the prompt it types into a session when a
 card's run ends) isn't a reply, so it doesn't clear a handoff.
+
+### kessel's button on the strip
+
+While an update waits, kessel can put a **⬆ kessel** button on herdr-scruffy's
+strip, after `◎ focus`, with how many commits wait beside it (`+3`). A click
+opens the same update dialog as the toast's card. The button shows only for an
+update kessel can install (the clone on `main`, clean, with nothing of its
+own); it goes when the update is installed, when you put the card away, and
+when update checks are off.
+
+herdr-scruffy draws add-on buttons only while its config lists an add-on, so
+list kessel there. In `~/.config/herdr-kit/config.json`:
+
+```json
+{ "addons": ["kessel"] }
+```
+
+Keep any add-on already in the list, then rerun herdr-scruffy's
+`./install.sh`. That does two things:
+
+- herdr-signals starts reading the add-on keys, so kessel's button shows
+  within 15 seconds of an update waiting.
+- herdr-scruffy's layout gains a 0 px block for kessel beside the strip. kessel
+  does nothing in it: no window, no second watcher. kessel's own watcher
+  still runs as before and publishes the button.
+
+kessel owns `kit.addon.buttons`: it writes that key and no other add-on key
+(no badges, rows or groups). herdr-scruffy keeps one writer per key, so
+kessel can run beside an add-on that writes badges and rows, such as
+kit-jira, but not beside another add-on that writes buttons. kessel writes
+the key only while the config lists it and it has seen herdr-scruffy's model
+change since its watcher started. It stamps the button every 15 seconds while
+it shows, and clears it when it goes, when kessel stops, or when the config
+drops kessel. It answers only
+presses of its own button made since its watcher started. Without
+herdr-scruffy, kessel writes none of these keys.
 
 ## Remove it
 
@@ -301,9 +355,13 @@ import, and a test imports it directly.
 - `mod/data.js`: handoffs, copy progress, waits, dismissals, sizes.
 - `mod/view.js`: what the toast and overlay say, and which row and wait are lit.
 - `mod/plan.js`: what the watcher, the overlay and the update dialog decide:
-  sizes, folder changes, the toast window, paging, palette commands and keys.
-- `mod/update.js`: the updater's checks, its rules and its dialog's words.
-- `mod/runcards.js`: scruffyherdr's Run cards.
+  sizes, folder changes, the toast window, paging, palette commands and keys,
+  and which role a copy plays.
+- `mod/update.js`: the updater's checks, its install's steps, its rules and
+  its dialog's words.
+- `mod/runcards.js`: herdr-scruffy's Run cards.
+- `mod/strip.js`: kessel's button on herdr-scruffy's strip: when it shows,
+  publishing and clearing it, and the presses it answers.
 - `mod/look.js`, and the hook's `hook/parse.mjs` and `hook/save-handoff.mjs`.
 
 What isn't tested is the Herdr glue: `main.js`, `ui.js`, `store.js` and
