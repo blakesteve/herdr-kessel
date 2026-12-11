@@ -13,10 +13,13 @@ whole, with its commands numbered, each one a click from the clipboard.
 
 - **The toast**, one per agent, stacked, newest in front. Click it to open the
   overlay; × dismisses it, and for a few seconds **Dismissed · Undo** takes
-  its place. Its rows copy too.
-- **The overlay**: the app, title, branch and time; whether the agent messaged
-  the architect (A) or left a message to paste (B, with Copy); then the
-  commands. Click a command to copy it and the next one lights; ↵ copies the
+  its place. Its rows copy too. Under the title it shows whether the agent
+  messaged the architect (A) or left a message to paste (B); otherwise, the
+  first two lines of the handoff's own note.
+- **The overlay**: the app, title, branch and time, and the handoff's note
+  (a long one is cut with "…": **Show all**, or S, opens the rest); whether
+  the agent messaged the architect (A) or left a message to paste (B, with
+  Copy); then the commands. Click a command to copy it and the next one lights; ↵ copies the
   next; **Copy all** joins them with ` && `. The progress bar eases to its new
   fill on each copy. Esc closes it and keeps the handoff.
 - **Earlier handoffs**: every handoff is kept, so one you dismissed or
@@ -93,6 +96,7 @@ UI font, else Geist.
 | ⌘⇧O (the letter O) | anywhere | Open the newest handoff; again to close it |
 | ↵ | the overlay | Copy the next command; at a wait, stop once, then go on |
 | ← → | earlier handoffs | Page to an earlier or later one |
+| S | the overlay | Show all of a long note, or show less (only when it's cut off) |
 | Esc | the overlay | Close it; the handoff stays |
 
 ⌘⇧O is free in Herdr's default keys and in scruffyherdr's. To pick another,

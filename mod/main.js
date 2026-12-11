@@ -32,8 +32,9 @@ import {
   undoDismiss, visible,
 } from "./store.js";
 import {
-  afterInstallEnded, barWidthFor, dialogSize, folderChange, historyNatural, isLive, motionOn, needsReopen, overlayCommand, overlayKey,
-  overlayNatural, pageTo, paletteAction, pickShown, progressWithRuns, toastList, toastPlan, updateButtonAction, updateOpening, zoomOf,
+  afterInstallEnded, barWidthFor, canToggleNote, dialogSize, folderChange, historyNatural, isLive, motionOn, needsReopen, noteOpen, overlayCommand, overlayKey,
+  overlayNatural, pageTo, paletteAction, pickShown, progressWithRuns, toastList, toastPlan, toggleNote, updateButtonAction, updateOpening,
+  zoomOf,
 } from "./plan.js";
 import { MOTION, overlayCard, sharingCard, toastStack, updateDialog } from "./ui.js";
 import { KEYS, dialogWords, updateCardFor, updateDialogSize } from "./update.js";
@@ -418,6 +419,8 @@ export default class Kessel extends View {
     this.pageId = props()?.id ?? null;
     /** @type {Handoff[]} every handoff kessel keeps, newest first */
     this.history = [];
+    /** @type {string | null} the handoff whose note is open (Show all); any other's is closed */
+    this.noteId = null;
     this.focus = cx.focus_handle();
     this.focus.focus();
     if (checking()) return;
@@ -471,6 +474,12 @@ export default class Kessel extends View {
     if (!id) return;
     this.pageId = id;
     this.flash = null;
+    cx.notify();
+  }
+
+  /** Show all or Show less on `h`'s note. @param {Handoff} h @param {Cx} cx */
+  flipNote(h, cx) {
+    this.noteId = toggleNote(this.noteId, h);
     cx.notify();
   }
 
@@ -621,6 +630,8 @@ export default class Kessel extends View {
     const card = overlayCard(h, others, pr, p, f, {
       scenes: scenesOn(),
       results: this.run ? (cur.cards ?? []).map(runResult) : null,
+      noteOpen: noteOpen(this.noteId, h),
+      toggleNote: (cx2) => this.flipNote(h, cx2),
       live: isLive(h, waiting),
       earlierCount: this.run ? 0 : this.history.length,
       openHistory: () => openHistory(this.history, h ? handoffId(h) : null),
@@ -647,6 +658,7 @@ export default class Kessel extends View {
         const k = overlayKey(e.keystroke);
         if (k?.kind === "copyNext") this.copyNext(cx2);
         else if (k?.kind === "page") this.page(k.by, cx2);
+        else if (k?.kind === "toggleNote" && canToggleNote(h)) this.flipNote(h, cx2);
       })
       .child(card);
   }

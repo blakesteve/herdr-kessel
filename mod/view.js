@@ -3,7 +3,10 @@
 // lit, which tag a row wears, which buttons appear. ui.js draws these with
 // gpui-kit; keeping them here, with no Herdr import, lets node test them.
 
-import { clock, dayLabel, firstUndone, plain, waitShort, waitingOn } from "./data.js";
+import {
+  NOTE_MEASURE, OVERLAY, TOAST, TOAST_NOTE_MEASURE, clipToLines, clock, dayLabel, firstUndone, noteClipped, noteText, plain, toastNoteLines,
+  toastSlot, waitShort, waitingOn,
+} from "./data.js";
 
 /** @typedef {import("./data.js").Handoff} Handoff */
 /** @typedef {import("./data.js").Progress} Progress */
@@ -91,4 +94,35 @@ export function headerButtons({ paging, earlierCount, live }) {
  */
 export function pagerState(pg) {
   return { earlier: pg.index < pg.count - 1, later: pg.index > 0, text: `${pg.index + 1} of ${pg.count}` };
+}
+
+/**
+ * The overlay's note under the header. Closed, a long one is cut to its
+ * first lines with "…" and offers Show all; open, it's whole (scrolling past
+ * `maxLines`) and offers Show less. Null when the handoff has no note.
+ * @param {Handoff} h @param {boolean} open
+ * @returns {{ text: string, clipped: boolean, maxLines: number, toggle: "Show all" | "Show less" | null } | null}
+ */
+export function noteView(h, open) {
+  const full = noteText(h);
+  if (!full) return null;
+  if (!noteClipped(h)) return { text: full, clipped: false, maxLines: OVERLAY.summaryLines, toggle: null };
+  if (open) return { text: full, clipped: false, maxLines: OVERLAY.summaryOpenLines, toggle: "Show less" };
+  return { text: clipToLines(full, NOTE_MEASURE, OVERLAY.summaryLines).text, clipped: true, maxLines: OVERLAY.summaryLines, toggle: "Show all" };
+}
+
+/**
+ * The toast's slot under the header: the architect line, A (sent) or B
+ * (paste it to t1); else the start of the handoff's own note, two lines at
+ * most, cut with "…"; else nothing, and the slot goes.
+ * @param {Handoff} h
+ * @returns {{ kind: "sent", line: string } | { kind: "message", text: string } | { kind: "note", text: string, lines: number } | null}
+ */
+export function toastNote(h) {
+  const slot = toastSlot(h);
+  if (slot === "architect") return /** @type {any} */ (h.architect);
+  if (slot === "note") {
+    return { kind: "note", text: clipToLines(noteText(h), TOAST_NOTE_MEASURE, TOAST.noteLines).text, lines: toastNoteLines(h) };
+  }
+  return null;
 }

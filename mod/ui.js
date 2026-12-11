@@ -5,9 +5,11 @@
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import {
-  GLASS, OVERLAY, SCENE_PX, TOAST, copyAllPlan, doneCount, firstLine, initial, messageHeight, plain, sceneFor, summaryLines, waitsOf,
+  GLASS, OVERLAY, SCENE_PX, TOAST, copyAllPlan, doneCount, firstLine, initial, messageHeight, plain, sceneFor, toastSlot, waitsOf,
 } from "./data.js";
-import { compactWords, copyAllHint, headerButtons, pagerState, rowState, subline, waitNote, waitState } from "./view.js";
+import {
+  compactWords, copyAllHint, headerButtons, noteView, pagerState, rowState, subline, toastNote, waitNote, waitState,
+} from "./view.js";
 import { alpha, tileFor } from "./look.js";
 import { UPDATE, isMainButton } from "./update.js";
 
@@ -73,7 +75,8 @@ function numberBox(p, i, isDone, isNext, size, radius, text) {
 }
 
 /**
- * The architect line, A or B, as one 40 px strip (the toast's).
+ * The toast's slot under the header: the architect line, A or B, as one
+ * 40 px strip; else the start of the handoff's own note; else nothing.
  * @param {Handoff} h
  * @param {Palette} p
  * @param {Fonts} f
@@ -81,7 +84,7 @@ function numberBox(p, i, isDone, isNext, size, radius, text) {
  * @param {Click} onCopyMessage
  */
 function architectStrip(h, p, f, copied, onCopyMessage) {
-  const a = h.architect;
+  const a = toastNote(h);
   const base = h_flex().h(TOAST.line).flex_none().items_center().gap(10).rounded(12).border(1).px(12);
   if (a?.kind === "sent") {
     return base.bg(p.goodWash).border_color(p.goodEdge)
@@ -101,8 +104,13 @@ function architectStrip(h, p, f, copied, onCopyMessage) {
         .bg(copied ? p.warmWashOn : p.warmWash).text_size(12).font_weight(600).text_color(p.warmInk)
         .hover((s) => s.bg(p.warmWashOn)).child(copied ? "Copied ✓" : "Copy"), onCopyMessage));
   }
-  return base.bg(p.well).border_color(p.wellEdge)
-    .child(div().text_size(12.5).text_color(p.muted).child("No note for the architect in this handoff"));
+  if (a?.kind === "note") {
+    // The handoff's own words, the same the overlay leads with: two lines at most.
+    return div().id(`note-${h.terminal}`).flex_none().h(2 * TOAST.notePad + a.lines * TOAST.noteLine).overflow_hidden()
+      .rounded(12).border(1).border_color(p.wellEdge).bg(p.well).px(12).py(TOAST.notePad)
+      .text_size(12.5).line_height(TOAST.noteLine / 12.5).text_color(p.soft).child(a.text);
+  }
+  return null;
 }
 
 /**
@@ -248,7 +256,7 @@ function frontToast(h, pr, p, f, on) {
     .when(on.scenes, (el) => el.relative().overflow_hidden().children(backdrop(h, p)))
     .child(v_flex().gap(TOAST.gap)
       .child(header)
-      .child(architectStrip(h, p, f, on.flash === `${h.terminal}:msg`, (_e, cx) => on.copyMessage(h, cx)))
+      .when(toastSlot(h) !== null, (el) => el.child(architectStrip(h, p, f, on.flash === `${h.terminal}:msg`, (_e, cx) => on.copyMessage(h, cx))))
       .when(rows.length > 0, (el) => el.child(v_flex().gap(TOAST.rowGap).children(rows)
         .when(n > TOAST.rows, (c) => c.child(div().h(TOAST.more).text_size(11.5).text_color(p.dim)
           .child(`+ ${n - TOAST.rows} more · open to see them all`)))))
@@ -366,7 +374,8 @@ function kbd(p, text) {
  * @param {{ flash: string | null, height: number | null, barWidth: number, copy: (i: number, cx: Cx) => void, copyAll: (cx: Cx) => void,
  *   copyMessage: (cx: Cx) => void, pick: (h: Handoff, cx: Cx) => void, dismiss: () => void,
  *   scenes: boolean, live: boolean, earlierCount: number, openHistory: () => void, pager: Pager | null,
- *   results?: ({ kind: "clean" } | { kind: "failed", exit: number } | { kind: "running" } | null)[] | null }} on
+ *   results?: ({ kind: "clean" } | { kind: "failed", exit: number } | { kind: "running" } | null)[] | null,
+ *   noteOpen?: boolean, toggleNote?: (cx: Cx) => void }} on
  */
 export function overlayCard(h, others, pr, p, f, on) {
   const O = OVERLAY;
@@ -398,8 +407,18 @@ export function overlayCard(h, others, pr, p, f, on) {
       .hover((s) => s.bg(p.hover).text_color(p.soft)).child("Dismiss"), () => on.dismiss())));
 
   const head = v_flex().flex_none().gap(10).child(header);
-  const s = summaryLines(h);
-  if (s) head.child(div().text_size(13.5).line_height(1.5).text_color(p.soft).max_h(s * O.summaryLine).overflow_hidden().child(plain(h.summary)));
+  const note = noteView(h, Boolean(on.noteOpen));
+  if (note) {
+    // Closed, a long note is cut with "…" and offers Show all; open, it scrolls past its cap.
+    const box = div().id("note").text_size(13.5).line_height(O.summaryLine / 13.5).text_color(p.soft)
+      .max_h(note.maxLines * O.summaryLine);
+    head.child((note.toggle === "Show less" ? box.overflow_y_scrollbar() : box.overflow_hidden()).child(note.text));
+    if (note.toggle) {
+      head.child(button("note-toggle", h_flex().flex_none().h(O.noteToggle).items_center()
+        .text_size(12).font_weight(600).text_color(p.accentInk).hover((st) => st.text_color(p.ink))
+        .child(`${note.toggle} ${note.toggle === "Show all" ? "↓" : "↑"}`), (_e, cx) => on.toggleNote?.(cx)));
+    }
+  }
 
   const body = v_flex().flex_1().min_h(0).gap(O.gap);
 
@@ -473,6 +492,7 @@ export function overlayCard(h, others, pr, p, f, on) {
     .when(n === 0, (el) => el.child(div().flex_1()))
     .child(h_flex().flex_none().gap(6).child(kbd(p, "↵ copy next"))
       .when(Boolean(on.pager), (el) => el.child(kbd(p, "← → page")))
+      .when(Boolean(note?.toggle), (el) => el.child(kbd(p, note.toggle === "Show all" ? "S show all" : "S show less")))
       .child(kbd(p, "⎋ later"))));
   return card;
 }
