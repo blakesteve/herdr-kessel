@@ -40,11 +40,14 @@ import {
   followStep, misSized, overlayNatural, pageTo, paletteAction, pickShown, progressWithRuns, roleOf, toastList, toastPlan, toggleNote, updateButtonAction,
   updateOpening, zoomOf,
 } from "./plan.js";
+import {
+  FLASH_MS as LAND_FLASH_MS, RUN_KEY, addEvent, bodyBeats, bodyKey, endOf, headsMoved, jumpState, keptRun, momentOf, nextChangeIn, present, runTook,
+} from "./motion.js";
 import { MOTION, overlayCard, sharingCard, toastStack, updateDialog } from "./ui.js";
 import { BUTTONS_KEY, BUTTON_EVERY_MS, PRESS_KEY, buttonsStep, freshPress, listedAsAddon, stripButton } from "./strip.js";
 import { KEYS, UPDATE, buttonsKey, dialogWords, enterButton, updateCardFor, updateDialogSize } from "./update.js";
 import {
-  checkIfDue, checksOn, dismissCard, forgetInstall, installState, installUpdate, lastChecked, loadCache, refreshLocal, setChecks, updateKey,
+  checkIfDue, checksOn, dismissCard, forgetInstall, heads, installState, installUpdate, lastChecked, loadCache, refreshLocal, setChecks, updateKey,
 } from "./updater.js";
 
 /** @typedef {import("./data.js").Handoff} Handoff */
@@ -62,6 +65,8 @@ const updateOpen = { id: null };
 const FLASH_MS = 1500;
 /** How often the watcher asks whether an update check is due (update.js decides). */
 const UPDATE_TICK_MS = 30 * 60 * 1000;
+/** How often the watcher looks at the clone's HEAD and origin/main for a change made by hand. */
+const HEADS_EVERY_MS = 10 * 1000;
 
 /**
  * Reads the system's reduced-motion setting. Neither Herdr nor gpui-kit
@@ -339,6 +344,24 @@ export default class Kessel extends View {
       await updateTick();
     });
     cx.timer.every(UPDATE_TICK_MS, (tcx) => { tcx.spawn(updateTick); });
+    // A pull or branch switch by hand: the local check at once (no network), so
+    // the card and the strip's button follow within HEADS_EVERY_MS.
+    /** @type {string | null} */
+    let seenHeads = null;
+    let looking = false;
+    cx.timer.every(HEADS_EVERY_MS, (tcx) => {
+      // Not while an install moves them itself (it checks again as it ends), nor with checks off.
+      if (looking || !checksOn() || installState().running) return;
+      looking = true;
+      tcx.spawn(async () => {
+        try {
+          const now = await heads();
+          const moved = headsMoved(seenHeads, now);
+          if (now != null) seenHeads = now;
+          if (moved) { await refreshLocal().catch(() => null); this.sync(); }
+        } finally { looking = false; }
+      });
+    });
     // The palette's commands.
     cx.spawn(async (acx) => {
       for (;;) {
@@ -439,6 +462,7 @@ export default class Kessel extends View {
     if (this.role === "update" && updateOpen.id === props()?.overlay) updateOpen.id = null;
     this.closed = true;
     this.watch?.cancel?.();
+    this.wake?.cancel?.();
   }
 
   // The overlay -------------------------------------------------------------
@@ -548,6 +572,18 @@ export default class Kessel extends View {
     /** @type {import("./update.js").Installed | null} what the install this dialog started returned, once it has */
     this.returned = null;
     this.closed = false;
+    /** @type {import("./motion.js").Event[]} the install's steps as this dialog saw them, each with when */
+    this.timeline = [];
+    /** @type {{ installed: import("./update.js").Installed | null, check: import("./update.js").Check | null } | null} how the install ended, held until the timeline shows it */
+    this.ended = null;
+    /** @type {import("gpui-kit").Task | null} the one timer for the timeline's next change */
+    this.wake = null;
+    /** @type {number | null} how long the run took, as shown */
+    this.took = null;
+    /** When the run landed, for the flash; 0 before. */
+    this.landedAt = 0;
+    /** @type {"stretch" | "rest"} the hyperspace streaks */
+    this.jump = "rest";
     this.focus = cx.focus_handle();
     /** The buttons last drawn, and since when: Enter waits a moment after they change. */
     /** @type {string} */
@@ -575,8 +611,24 @@ export default class Kessel extends View {
       return;
     }
     this.focus.focus();
+    // A run this dialog's earlier self was showing (Herdr reloads kessel when an update rewrites mod/): pick it up.
+    const kept = this.checking ? null : keptRun(shared(RUN_KEY), Date.now(), start.follow);
+    if (kept && !start.follow && this.installed) {
+      // It ended while the dialog reloaded: hold the result until the timeline shows it.
+      this.ended = { installed: this.installed, check: this.check };
+      this.installed = null;
+      this.timeline = addEvent(kept, endOf(this.ended.installed, Date.now()));
+    }
+    // The step on screen from the first frame, so the body doesn't change under the opening.
+    if (start.follow) this.installing = installState().running?.step ?? "fetch";
+    else if (this.ended) this.installing = present(this.timeline, Date.now())?.step ?? "fetch";
+    /** @type {string} the body on screen (motion.js bodyKey), and since when. Opening shows it at once; a resumed run eases in. */
+    this.bodyKey = bodyKey(this.updateWords().kind);
+    this.bodyAt = kept ? Date.now() : 0;
+    if (kept) this.beats(cx, bodyBeats(this.bodyKey, MOTION.on));
     cx.spawn(async () => { await readMotion(); });
-    if (start.follow) this.followInstall(cx);
+    if (start.follow) this.followInstall(cx, kept);
+    else if (kept && this.ended) this.play(cx);
     cx.spawn(async (acx) => {
       if (this.checking) await this.recheck();
       else if (!this.installed && !this.installing) {
@@ -596,39 +648,103 @@ export default class Kessel extends View {
     this.check = checked?.result ?? { kind: "offline" };
   }
 
-  /** Shows an install under way, step by step, until shared state says how it ended. @param {Cx} cx */
-  followInstall(cx) {
-    this.installing = installState().running?.step ?? "fetch";
+  /**
+   * Shows an install under way, step by step, until shared state says how it
+   * ended. What it shows is a timeline of what it saw (motion.js): each step
+   * stays at least its dwell, so a quick install still reads as a run.
+   * @param {Cx} cx @param {import("./motion.js").Event[] | null} [kept] the run so far, when a reloaded dialog picks it up
+   */
+  followInstall(cx, kept = null) {
+    const first = installState().running?.step ?? "fetch";
+    this.keep(addEvent(kept ?? [], { at: Date.now(), step: first }));
+    this.ended = null;
+    this.took = null;
+    this.landedAt = 0;
+    this.play(cx);
     // A dialog opened on an install under way has seen it already.
     let seen = Boolean(installState().running);
     const poll = cx.timer.every(250, (tcx) => {
+      if (this.closed) { poll.cancel(); return; }
       const now = installState();
       const at = followStep({ running: Boolean(now.running), seen, returned: this.returned != null });
       if (at === "waiting") return;
       if (at === "running" && now.running) {
         seen = true;
-        if (now.running.step !== this.installing) { this.installing = now.running.step; this.redraw(tcx); }
+        const was = this.timeline;
+        this.keep(addEvent(was, { at: Date.now(), step: now.running.step }));
+        if (this.timeline !== was) this.play(tcx);
         return;
       }
       poll.cancel();
-      this.installing = null;
       // An install that never started (a held lock) shares no result: take the one it returned.
-      ({ installed: this.installed, check: this.check } = afterInstallEnded(seen ? now.ended : (this.returned ?? now.ended), this.check));
-      this.redraw(tcx);
+      this.ended = afterInstallEnded(seen ? now.ended : (this.returned ?? now.ended), this.check);
+      this.keep(addEvent(this.timeline, endOf(this.ended.installed, Date.now())));
+      this.play(tcx);
     });
+  }
+
+  /**
+   * Shows the timeline as it stands now, and sets one one-shot timer for its
+   * next change, if one is coming. Nothing here runs on render.
+   * @param {Cx} cx
+   */
+  play(cx) {
+    this.wake?.cancel();
+    this.wake = null;
+    if (this.closed) return;
+    const now = Date.now();
+    const shown = present(this.timeline, now);
+    if (shown?.end && this.ended) {
+      ({ installed: this.installed, check: this.check } = this.ended);
+      this.ended = null;
+      this.installing = null;
+      this.took = runTook(this.timeline, now);
+      // The flash is the landing's own moment: a dialog opened after it shows none.
+      if (shown.end === "done") this.landedAt = shown.since;
+      this.beats(cx, shown.end === "done" && MOTION.on && now - shown.since < LAND_FLASH_MS ? [LAND_FLASH_MS - (now - shown.since)] : []);
+    } else if (shown && !shown.end) this.installing = shown.step;
+    this.jump = jumpState(shown);
+    this.redraw(cx);
+    const wait = nextChangeIn(this.timeline, now);
+    if (wait != null) this.wake = cx.timer.after(wait, (tcx) => this.play(tcx));
+  }
+
+  /** The run's timeline, kept in shared state too, so a reloaded dialog picks it up. @param {import("./motion.js").Event[]} t */
+  keep(t) {
+    if (t !== this.timeline) setShared(RUN_KEY, t);
+    this.timeline = t;
+  }
+
+  /** One one-shot redraw after each of `delays` ms, for a motion's beats: each runs once and stops. @param {Cx} cx @param {number[]} delays */
+  beats(cx, delays) {
+    for (const ms of delays) cx.timer.after(ms, (tcx) => this.redraw(tcx));
   }
 
   /** What the dialog says now. */
   updateWords() {
     return dialogWords({
       check: this.checking ? null : (this.check ?? lastChecked()?.result ?? null),
-      installing: this.installing, installed: this.installed, home: home(),
+      installing: this.installing, installed: this.installed, home: home(), took: this.took,
     });
   }
 
-  /** Redraws, unless closed. @param {Cx} cx */
+  /**
+   * Redraws, unless closed. A new body (motion.js bodyKey) eases in: it is
+   * marked here, as its state changes, and its beats are one-shot timers,
+   * so nothing re-arms on render.
+   * @param {Cx} cx
+   */
   redraw(cx) {
-    if (!this.closed) cx.notify();
+    if (this.closed) return;
+    if (this.role === "update") {
+      const key = bodyKey(this.updateWords().kind);
+      if (key !== this.bodyKey) {
+        this.bodyKey = key;
+        this.bodyAt = Date.now();
+        this.beats(cx, bodyBeats(key, MOTION.on));
+      }
+    }
+    cx.notify();
   }
 
   /** Starts the install of `c` in a task no view owns, so closing the dialog doesn't stop it, and follows it. @param {import("./update.js").Check} c @param {Cx} cx */
@@ -693,7 +809,8 @@ export default class Kessel extends View {
       if (seen !== this.buttonsSeen) { this.buttonsSeen = seen; this.buttonsChangedAt = Date.now(); }
       return div().id("kessel-update-keys").size_full().track_focus(this.focus)
         .on_key_down((e, cx2) => this.updateKey(e, cx2))
-        .child(updateDialog(w, p, f, (id, cx2) => this.updateButton(id, cx2), this.room));
+        .child(updateDialog(w, p, f, (id, cx2) => this.updateButton(id, cx2), this.room,
+          momentOf({ bodyAt: this.bodyAt, landedAt: this.landedAt, jump: this.jump, key: this.bodyKey }, Date.now(), MOTION.on)));
     }
     if (this.role === "toast") {
       // Sharing the screen: no handoff shows, even before the watcher's next

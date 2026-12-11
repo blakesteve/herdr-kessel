@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { GLASS, SCENES as NAMES, heroVeil } from "../mod/data.js";
+import { BODY_GLASS, GLASS, SCENES as NAMES, heroVeil } from "../mod/data.js";
 import { UPDATE, heroHeight } from "../mod/update.js";
 import { PALETTE } from "../mod/look.js";
 import { SCENES } from "../scripts/make-scenes.mjs";
@@ -91,4 +91,8 @@ test("the update header's veil: the text sits on a card's glass or more, and the
   assert.ok(bands.at(-1).alpha < 0.2, "the ramp ends nearly clear");
   // Every header is tall enough to show the scene above the text's veil.
   for (const kind of ["ready", "installing", "done", "failed", "current"]) assert.ok(heroHeight(kind) > UPDATE.heroText + ramp, kind);
+});
+
+test("the update dialog's body: the nebula behind it under a card's glass or more, so the contrast test above covers it", () => {
+  assert.ok(BODY_GLASS >= GLASS);
 });

@@ -205,25 +205,41 @@ date with `origin/main`. It does that for you, and only when you say so.
   card sits on top of the toast stack: **New shipment at the spaceport**. ×
   puts it away until a newer update arrives (or, for one it can't install,
   until your clone's standing changes). Between fetches it follows your clone
-  locally, so a pull by hand or a branch switch updates the card at once.
+  locally: every 10 seconds the watcher looks at the clone's `HEAD` and its
+  fetched `origin/main`, and when either moves (a pull by hand, a branch
+  switch) it checks again without the network, so the card and the strip's
+  button follow within about that.
 - **You choose.** Click the card, kessel's **⬆ kessel** button on
   herdr-scruffy's strip (below), or run **Kessel: check for an update** to
-  see what's new: the commits waiting, one line each with their PR number,
+  see what's new: the changes waiting, one line each with their PR number,
   under the maw (kessel's ringed black hole) and the commit it goes
-  `from → to`, and
-  whether Herdr needs a restart after. **Install update** fast-forwards the
+  `from → to`, and whether Herdr needs a restart after. A merged pull
+  request shows its own title, a squash commit its subject. It walks
+  `origin/main`'s own history (`git log --first-parent`), so a PR's inner
+  commits don't show again, and no "Merge pull request" or "Merge branch"
+  line ever shows. **Install update** fast-forwards the
   clone to exactly the commit shown. Nothing installs by itself.
 - **You see each step.** The dialog walks through them with a circle each,
-  joined by a line that fills as each is done: **Fetching main** again,
-  **Making the jump** (the fast-forward, only if nothing moved since the
-  dialog showed it), then **Reloading kessel**. A step under way spins, a
-  done one shows ✓, and one that needs Herdr restarted shows ↻ with
-  **Restart Herdr**. The scene grows while the install runs, and brightens
-  when it lands. Closing the dialog doesn't stop an install, and a
-  dialog opened again, or reloaded by the install itself, picks it up at the
-  step it's on. Enter takes the main button (not in the moment the buttons
-  change, so a double press can't install by accident); Esc closes. With
-  reduced motion on, nothing eases, slides or spins.
+  joined by a line: **Fetching main** again, **Making the jump** (the
+  fast-forward, only if nothing moved since the dialog showed it), then
+  **Reloading kessel**. A step under way has kessel's ring spinning on it.
+  As it finishes, its ✓ pops in, the line to the next step fills, and the
+  next step's name brightens. One that needs Herdr restarted shows ↻ with
+  **Restart Herdr**. Each step stays on screen a moment at least (under a
+  second), so an install that takes a quarter second still reads as a run.
+- **It feels like the jump.** A nebula drifts slowly behind the whole
+  dialog, under glass. While the jump runs, the stars stretch into streaks
+  out of the maw, quickening; as it lands they snap back to points with a
+  brief flash, the veil over the scene lifts, the last ✓ lands with it, and
+  the run is made: "Run made in 2.1 s, under twelve parsecs." Between
+  states the body crossfades and rises a few px; a failure's ! shakes once
+  and git's words slide open. With reduced motion on, nothing moves: each
+  state shows as it ends, and the steps still show in turn.
+- **It keeps going.** Closing the dialog doesn't stop an install. A dialog
+  opened again, or reloaded by the install itself (Herdr reloads kessel when
+  an update rewrites `mod/`), picks the run up where it was, jump and all.
+  Enter takes the main button (not in the moment the buttons change, so a
+  double press can't install by accident); Esc closes.
 - **It always fits its window.** The dialog keeps one size. If an older
   kessel opened it at another size (kessel #8 reopened it, as its install
   landed, at the height its own words needed), it reopens itself at its own.
@@ -345,6 +361,7 @@ herdr-scruffy, kessel writes none of these keys.
 npm test                           # node --test: every test, no dependencies
 npm run coverage                   # the tests again, with coverage of every mod/ and hook/ file, and its floor
 node scripts/make-scenes.mjs       # redraw mod/scenes/*.svg from code
+node scripts/make-art.mjs          # redraw mod/art/*.svg (the step ring and the hyperspace streaks) from code
 npm run typecheck                  # tsc over the whole mod, against Herdr's own .d.ts files
 npm run typecheck:ci               # tsc over the mod's pure modules only, as CI runs it
 npm run check                      # herdr-app check on the installed mod
@@ -411,9 +428,20 @@ watching for handoffs**, close any kessel overlay, and press ⌘⇧O to start
 fresh copies on the new code. Herdr also keeps a scene it has drawn: after
 redrawing the scenes, restart Herdr to see them.
 
+The update dialog's motion follows one rule, the lesson of the Landed
+freeze: nothing re-arms a timer on render. Each motion is either native
+(a transition, a loop or a spin, which Herdr runs only while the dialog is
+drawn) or a one-shot timer set when the dialog's state changes, never in
+`render`. The install's steps play from a timeline (`mod/motion.js`): what
+shows at a moment is a pure function of the steps seen and the clock, the
+dialog sets one timer for the next change and none once the run has landed,
+and a closed dialog cancels it. The timeline is pure and tested, as is every
+timing (the ranges are in `test/motion.test.mjs`).
+
 The scenes are SVG files that `scripts/make-scenes.mjs` draws from shapes
 and a seeded random generator, so they're kessel's own art under its MIT
-license. Each card shows its scene under a glass at 76% opacity. The contrast
+license. Each card shows its scene under a glass at 76% opacity, and the
+update dialog's body its nebula under 86%. The contrast
 test checks every text color, on every layer it's drawn on, against each
 scene's brightest 12 px patch (about a letter's size; a star is smaller), at
 4.5:1 or better. The patches are measured by `scripts/scene-peaks.swift`

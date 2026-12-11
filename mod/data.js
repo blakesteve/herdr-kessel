@@ -527,6 +527,9 @@ export function heroVeil(text, ramp) {
  */
 export const GLASS = 0.76;
 
+/** The glass over the nebula behind the update dialog's body: a card's glass or more, so every line reads (scenes.test.mjs). */
+export const BODY_GLASS = 0.86;
+
 /** The scene for a handoff: one per handoff, the same in the toast, the overlay and history.
  * @param {{ terminal: string, at: number }} h */
 export function sceneFor(h) {

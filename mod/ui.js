@@ -2,16 +2,17 @@
 // How the toast and the overlay look: element builders only. The views in
 // main.js hand in the data, the palette and what each click does; what each
 // part says and which state it's in are view.js's, and tested there.
-import { div, image } from "gpui-kit";
+import { div, image, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import {
-  GLASS, OVERLAY, SCENE_PX, TOAST, VEIL_TOP, copyAllPlan, heroVeil, doneCount, firstLine, initial, messageHeight, plain, sceneFor, toastSlot, waitsOf,
+  BODY_GLASS, GLASS, OVERLAY, SCENE_PX, TOAST, VEIL_TOP, copyAllPlan, heroVeil, doneCount, firstLine, initial, messageHeight, plain, sceneFor, toastSlot, waitsOf,
 } from "./data.js";
 import {
   compactWords, copyAllHint, headerButtons, noteView, pagerState, rowState, subline, toastNote, waitNote, waitState,
 } from "./view.js";
 import { alpha, tileFor } from "./look.js";
 import { UPDATE, heroHeight, isMainButton } from "./update.js";
+import { DRIFT, EASES, SHAKE_EASE, SPIN_MS, bodyKey, outputHeight } from "./motion.js";
 
 /** @typedef {import("./update.js").DialogWords} DialogWords */
 /** @typedef {import("./update.js").StepView} StepView */
@@ -165,15 +166,28 @@ function updateCard(w, p, on) {
 }
 
 
+/** The dialog's motion at rest: what a dialog drawn without a moment shows. */
+const STILL = /** @type {Moment} */ ({ entering: false, shake: 0, flash: false, jump: "rest" });
+
+/** @typedef {ReturnType<typeof import("./motion.js").momentOf>} Moment */
+
+/** The glass under the header, top to bottom, 10 px a band, easing from its solid edge into the body's glass. */
+const BODY_RAMP = [0.97, 0.92, 0.88, 0.86].map((a) => Math.max(a, BODY_GLASS));
+/** The nebula behind the whole dialog, drawn this big and centered, so its drift never shows an edge. */
+const NEBULA_PX = 960;
+
 /**
- * The update dialog.
+ * The update dialog: one size in every state. A nebula drifts slowly behind
+ * all of it, under glass; the maw's header over it; the body, which
+ * crossfades in as the state changes; the buttons, which change in place.
  * @param {import("./update.js").DialogWords} w
  * @param {Palette} p
  * @param {Fonts} f
  * @param {(id: string, cx: Cx) => void} onButton
  * @param {number} [room] the height the window gives it, in mod px: the header gives way when it's short
+ * @param {Moment} [m] the motion at this moment (motion.js momentOf)
  */
-export function updateDialog(w, p, f, onButton, room = UPDATE.height) {
+export function updateDialog(w, p, f, onButton, room = UPDATE.height, m = STILL) {
   const U = UPDATE;
   const buttons = w.buttons.map((b, i) => {
     const main = isMainButton(w.buttons, i);
@@ -183,15 +197,19 @@ export function updateDialog(w, p, f, onButton, room = UPDATE.height) {
       .when(!main, (el) => el.border(1).border_color("#ffffff1a").text_color(p.soft).hover((st) => st.bg(p.hover)))
       .child(b.label), (_e, cx) => onButton(b.id, cx));
   });
-  const body = v_flex().id("update-body").flex_1().min_h(0).w_full().px(U.pad).pt(18).pb(4).gap(16).overflow_y_scrollbar()
+  // A new body (a new state) is a new element: its first frame sits a few px low and clear, then eases in.
+  const body = grow(grow(v_flex().id(`update-body-${bodyKey(w.kind)}`).relative().top(m.entering ? 8 : 0).opacity(m.entering ? 0 : 1), "opacity", EASES.body), "top", EASES.body)
+    .flex_1().min_h(0).w_full().px(U.pad).pt(18).pb(4).gap(16).overflow_y_scrollbar()
     .when(w.lines.length > 0, (el) => el.child(v_flex().flex_none().w_full().gap(6)
       .children(w.lines.map((l) => div().w_full().text_size(13.5).text_color(p.soft).child(l)))))
     .when(w.steps.length > 0, (el) => el.child(v_flex().flex_none().w_full()
-      .children(w.steps.map((st, i) => stepRow(st, i, i === w.steps.length - 1, p)))))
+      .children(w.steps.map((st, i) => stepRow(st, i, i === w.steps.length - 1, p, m)))))
     .when(w.output !== "", (el) => el.child(v_flex().flex_none().w_full().gap(8)
       .child(heading("WHAT GIT SAID", p))
-      .child(div().id("update-output").w_full().max_h(112).overflow_y_scrollbar().rounded(10).bg(p.well).border(1).border_color(p.wellEdge)
-        .p(10).font_family(f.mono).text_size(11.5).text_color(p.soft).child(w.output))))
+      // It slides open as the failure shows.
+      .child(grow(div().id("update-output").w_full().h(m.entering ? 0 : outputHeight(w.output)).overflow_y_scrollbar()
+        .rounded(10).bg(p.well).border(1).border_color(p.wellEdge)
+        .p(10).font_family(f.mono).text_size(11.5).text_color(p.soft).child(w.output), "height", EASES.output))))
     .when(w.changes.length > 0, (el) => el.child(v_flex().flex_none().w_full()
       .child(div().mb(4).child(heading("WHAT'S IN THE SHIPMENT", p)))
       .children(w.changes.map((c, i) => h_flex().h(30).flex_none().items_center().gap(10)
@@ -200,9 +218,18 @@ export function updateDialog(w, p, f, onButton, room = UPDATE.height) {
         .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(p.ink).child(c.text))
         .when(Boolean(c.pr), (r) => r.child(div().flex_none().text_size(12).text_color(p.muted).child(c.pr)))))
       .when(w.more > 0, (r) => r.child(div().h(30).flex().items_center().text_size(12.5).text_color(p.muted).child(`and ${w.more} more`)))));
-  return v_flex().id("kessel-update").size_full().rounded(22).border(1).border_color(p.edge).bg(p.cardSolid).overflow_hidden()
+  const left = -Math.round((NEBULA_PX - U.width) / 2);
+  const nebula = div().id("update-nebula").absolute().top(-120).left(left).w(NEBULA_PX).h(NEBULA_PX)
+    .when(MOTION.on, (el) => el.loop("left", { from: left - DRIFT.px / 2, to: left + DRIFT.px / 2, period: DRIFT.period, easing: "ease-in-out" }))
+    .child(image(`mods/kessel/scenes/${BODY_SCENE}.svg`).w(NEBULA_PX).h(NEBULA_PX));
+  return v_flex().id("kessel-update").relative().size_full().rounded(22).border(1).border_color(p.edge).bg(p.cardSolid).overflow_hidden()
     .font_family(f.ui).text_color(p.ink)
-    .child(updateHero(w, p, f, room))
+    .child(nebula)
+    .child(div().absolute().inset_0().bg(alpha(p.cardSolid, BODY_GLASS)))
+    // Under the header: a short ramp from its solid edge to the body's glass, so they meet without a line.
+    .child(grow(v_flex().id("update-body-ramp").absolute().left(0).right(0).top(heroHeight(w.kind, room)).h(BODY_RAMP.length * 10)
+      .children(BODY_RAMP.map((a) => div().flex_none().w_full().h(10).bg(alpha(p.cardSolid, a)))), "top", EASES.hero))
+    .child(updateHero(w, p, f, room, m))
     .child(body)
     .child(h_flex().flex_none().w_full().px(U.pad).pt(14).pb(U.pad).gap(10).items_center()
       .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(p.muted).child(w.foot))
@@ -214,18 +241,17 @@ function heading(text, p) {
   return div().text_size(11).font_weight(600).text_color(p.muted).child(text);
 }
 
-/** The scene the update dialog's header shows. */
+/** The scene the update dialog's header shows, and the one behind its body. */
 export const UPDATE_SCENE = "maw";
+export const BODY_SCENE = "nebula";
 
 /** The update dialog header's scene, drawn this big so the maw (its ring and black hole, at about 65%, 42% of it) fills the header. */
 const HERO_SCENE_PX = 680;
 const MAW = { x: 0.65, y: 0.42 };
 /** The ramp from the glass under the header's text up to the clear scene, in px. */
 const VEIL_RAMP = 36;
-/** The header's ease between heights, and the scene's with it. */
-export const HERO_EASE = /** @type {const} */ ({ duration: 280, easing: "ease-out" });
-/** The veil lifting as the run lands: slower, so it reads as a moment. */
-export const LANDED_EASE = /** @type {const} */ ({ duration: 700, easing: "ease-out" });
+/** The hyperspace streak layers: their size stretched and at rest, in px, and the far layer's slower stretch. */
+const JUMP = { near: 920, far: 660, rest: 24, farSlower: 1.25 };
 
 /**
  * The update dialog's header: the maw, one of kessel's scenes, under a thin
@@ -234,26 +260,54 @@ export const LANDED_EASE = /** @type {const} */ ({ duration: 700, easing: "ease-
  * and the scene moves with it so the maw stays above the text. The veil
  * under the text is a card's full glass or more, laid from the bottom edge
  * so it follows the header as it grows; the text reads as well as on a card.
- * When the run lands, the thin veil lifts and the scene brightens.
- * @param {DialogWords} w @param {Palette} p @param {Fonts} f @param {number} room
+ *
+ * The jump: while it runs, two layers of streaks grow out of the maw, the
+ * far one slower, so the stars stretch past you; they snap back to points
+ * as it lands, with a brief flash, and the thin veil lifts.
+ * @param {DialogWords} w @param {Palette} p @param {Fonts} f @param {number} room @param {Moment} m
  */
-function updateHero(w, p, f, room) {
+function updateHero(w, p, f, room, m) {
   const U = UPDATE;
   const h = heroHeight(w.kind, room);
   // The maw sits at a third of the clear room above the text's veil, and right of center, clear of the versions.
   const mawY = Math.max(56, Math.round((h - U.heroText - VEIL_RAMP) / 2) + 8);
+  const mawX = Math.round(U.width * 0.78);
   const scene = div().id("update-hero-scene").absolute()
-    .left(Math.round(U.width * 0.78 - HERO_SCENE_PX * MAW.x)).top(mawY - Math.round(HERO_SCENE_PX * MAW.y))
+    .left(mawX - Math.round(HERO_SCENE_PX * MAW.x)).top(mawY - Math.round(HERO_SCENE_PX * MAW.y))
     .child(image(`mods/kessel/scenes/${UPDATE_SCENE}.svg`).w(HERO_SCENE_PX).h(HERO_SCENE_PX));
   const lift = div().id("update-hero-veil").absolute().inset_0().bg(alpha(p.cardSolid, VEIL_TOP)).opacity(w.kind === "done" ? 0.15 : 1);
-  return grow(div().id("update-hero").relative().flex_none().w_full().h(h).overflow_hidden(), "height", HERO_EASE)
-    .child(grow(scene, "top", HERO_EASE))
-    .child(grow(lift, "opacity", LANDED_EASE))
+  const flash = div().id("update-hero-flash").absolute().inset_0().bg("#ffffff").opacity(m.flash ? 0.22 : 0);
+  return grow(div().id("update-hero").relative().flex_none().w_full().h(h).overflow_hidden(), "height", EASES.hero)
+    .child(grow(scene, "top", EASES.hero))
+    .when(MOTION.on, (el) => el
+      .child(streaks("far", mawX, mawY, m.jump))
+      .child(streaks("near", mawX, mawY, m.jump)))
+    .child(grow(flash, "opacity", EASES.snap))
+    .child(grow(lift, "opacity", EASES.land))
     .children(heroVeil(U.heroText, VEIL_RAMP).map((b) => div().absolute().left(0).right(0).bottom(b.bottom).h(b.h).bg(alpha(p.cardSolid, b.alpha))))
     .child(heroText(w, p, f));
 }
 
-/** `el` easing `prop` by `ease`, unless motion is off. @template {import("gpui-kit").Element} E @param {E} el @param {"opacity" | "height" | "top" | "left"} prop @param {{ duration: number, easing: "ease-out", delay?: number }} ease @returns {E} */
+/**
+ * One hyperspace layer, centered on the maw: points at rest, streaks when
+ * stretched. It grows in with the stretch's ease-in, so it quickens, and
+ * snaps back with the snap's.
+ * @param {"near" | "far"} layer @param {number} x @param {number} y @param {"stretch" | "rest"} jump
+ */
+function streaks(layer, x, y, jump) {
+  const size = jump === "stretch" ? JUMP[layer] : JUMP.rest;
+  const ease = jump === "stretch"
+    ? { ...EASES.stretch, duration: Math.round(EASES.stretch.duration * (layer === "far" ? JUMP.farSlower : 1)) }
+    : EASES.snap;
+  /** @param {any} el @param {"opacity" | "width" | "height" | "left" | "top"} prop */
+  const t = (el, prop) => el.transition(prop, ease);
+  let el = div().id(`update-jump-${layer}`).absolute().left(x - size / 2).top(y - size / 2).w(size).h(size).opacity(jump === "stretch" ? 1 : 0)
+    .child(image(`mods/kessel/art/jump-${layer}.svg`).size_full());
+  for (const prop of /** @type {const} */ (["width", "height", "left", "top", "opacity"])) el = t(el, prop);
+  return el;
+}
+
+/** `el` easing `prop` by `ease`, unless motion is off. @template {import("gpui-kit").Element} E @param {E} el @param {"opacity" | "height" | "width" | "top" | "left"} prop @param {{ duration: number, easing: "linear" | "ease-in" | "ease-out" | "ease-in-out", delay?: number }} ease @returns {E} */
 function grow(el, prop, ease) {
   return MOTION.on ? el.transition(prop, ease) : el;
 }
@@ -273,61 +327,56 @@ function heroText(w, p, f) {
     .when(Boolean(w.lead), (el) => el.child(div().text_size(12.5).text_color(p.muted).child(w.lead)));
 }
 
-/** A step's ease into its next state: quick, ease-out. */
-export const STEP_EASE = /** @type {const} */ ({ duration: 180, easing: "ease-out" });
-
-/** The last step's ✓ as the run lands: a beat after the step before it, and slower. */
-export const LAST_EASE = /** @type {const} */ ({ duration: 360, delay: 160, easing: "ease-out" });
-
-/** `el` easing `prop` to new values, unless motion is off. @template {import("gpui-kit").Element} E @param {E} el @param {"opacity" | "height"} prop @returns {E} */
-function eased(el, prop) {
-  return grow(el, prop, STEP_EASE);
-}
-
-/** The sliding bar under the step under way: it says "working", not how far. Off with reduced motion, where the ring's glyph says it. @param {number} i @param {Palette} p */
-function slider(i, p) {
-  const W = 148;
-  const seg = 44;
-  return div().id(`update-step-bar-${i}`).relative().mt(8).w(W).h(3).rounded(2).bg(p.track).overflow_hidden()
-    .child(div().id(`update-step-seg-${i}`).absolute().top(0).left(0).w(seg).h(3).rounded(2).bg(p.accent)
-      .loop("left", { from: 0, to: W - seg, period: 1400, easing: "ease-in-out" }));
-}
+/** The last step's ✓ as the run lands: a beat after the step before it, with the veil's lift. */
+const LAST_DELAY = 120;
 
 /**
  * One install step: its circle, joined to the next by a line that fills as
  * the step is done, and its words. The circle's glyph carries the state
- * (✓, a spinner, ↻, !, or empty for one still to come), so color never
- * stands alone. Ids keep each piece the same element from one render to the
- * next, so the fill and the ✓ ease in rather than jump.
- * @param {StepView} st @param {number} i @param {boolean} last @param {Palette} p
+ * (✓, kessel's spinning ring, ↻, !, or empty for one still to come), so
+ * color never stands alone. Ids keep each piece the same element from one
+ * render to the next, so each change eases rather than jumps:
+ * - the ✓ pops in, its circle growing from 80% to full size;
+ * - the line to the next step fills top to bottom;
+ * - the next step's label brightens from muted (an ink copy fades in over it);
+ * - a failure's ! shakes once.
+ * @param {StepView} st @param {number} i @param {boolean} last @param {Palette} p @param {Moment} m
  */
-function stepRow(st, i, last, p) {
+function stepRow(st, i, last, p, m) {
   const U = UPDATE;
-  // The step under way is taller by its sliding bar, and its joining line with it.
-  const slides = st.mark === "now" && MOTION.on;
-  const rowH = U.step + (slides ? 10 : 0);
-  const line = rowH - U.dot;
-  const ring = st.mark === "now" || st.mark === "restart" ? p.accent : st.mark === "stop" ? p.warm : p.wellEdge;
-  const dot = div().relative().flex_none().size(U.dot).rounded_full().border(st.mark === "done" ? 0 : 1.5).border_color(ring)
+  const line = U.step - U.dot;
+  const done = st.mark === "done";
+  const ring = st.mark === "restart" ? p.accent : st.mark === "stop" ? p.warm : p.wellEdge;
+  const pop = last ? { ...EASES.pop, delay: LAST_DELAY } : EASES.pop;
+  const disc = U.dot * (done ? 1 : 0.8);
+  /** @param {any} el */
+  const popped = (el) => ["width", "height", "left", "top", "opacity"].reduce((e, prop) => grow(e, /** @type {any} */ (prop), pop), el);
+  const dot = div().id(`update-step-dot-${i}`).relative().flex_none().size(U.dot).rounded_full()
+    .when(st.mark === "stop", (el) => grow(el.left(m.shake), "left", SHAKE_EASE))
+    .border(done || st.mark === "now" ? 0 : 1.5).border_color(ring)
     .flex().items_center().justify_center().text_size(13).font_weight(700)
-    .child(grow(div().id(`update-step-disc-${i}`).absolute().inset_0().rounded_full().bg(p.goodFill)
-      .flex().items_center().justify_center().text_color(p.goodMark).opacity(st.mark === "done" ? 1 : 0).child("✓"), "opacity", last ? LAST_EASE : STEP_EASE))
-    .when(st.mark === "now", (el) => el.child(MOTION.on
-      ? div().text_color(p.accentInk).frames(["◐", "◓", "◑", "◒"], 140)
-      : div().text_color(p.accentInk).child("◐")))
+    .child(popped(div().id(`update-step-disc-${i}`).absolute().left((U.dot - disc) / 2).top((U.dot - disc) / 2).size(disc).rounded_full()
+      .bg(p.goodFill).flex().items_center().justify_center().text_color(p.goodMark).opacity(done ? 1 : 0).child("✓")))
+    .when(st.mark === "now", (el) => el
+      .child(div().absolute().inset_0().rounded_full().border(1.5).border_color(p.track))
+      .child(svg("mods/kessel/art/ring.svg").absolute().inset_0().size(U.dot).text_color(p.accentInk)
+        .map((r) => (MOTION.on ? r.spin(SPIN_MS) : r))))
     .when(st.mark === "restart", (el) => el.child(div().text_color(p.accentInk).child("↻")))
     .when(st.mark === "stop", (el) => el.child(div().text_color(p.warm).child("!")));
   const todo = st.mark === "todo";
-  return h_flex().id(`update-step-${i}`).relative().flex_none().w_full().min_h(last ? U.dot : rowH).items_start().gap(14)
+  const weight = 600;
+  return h_flex().id(`update-step-${i}`).relative().flex_none().w_full().min_h(last ? U.dot : U.step).items_start().gap(14)
     .when(!last, (el) => el
       .child(div().absolute().left((U.dot - 2) / 2).top(U.dot).w(2).h(line).bg(p.track))
-      .child(eased(div().id(`update-step-line-${i}`).absolute().left((U.dot - 2) / 2).top(U.dot).w(2)
-        .h(st.mark === "done" ? line : 0).bg(p.goodSolid), "height")))
+      .child(grow(div().id(`update-step-line-${i}`).absolute().left((U.dot - 2) / 2).top(U.dot).w(2)
+        .h(done ? line : 0).bg(p.goodSolid), "height", EASES.line)))
     .child(dot)
     .child(v_flex().flex_1().min_w(0).pt(3)
-      .child(div().text_size(14.5).font_weight(todo ? 500 : 600).text_color(todo ? p.muted : st.mark === "stop" ? p.warm : p.ink).child(st.label))
-      .when(Boolean(st.note), (el) => el.child(div().text_size(12.5).text_color(p.muted).child(st.note)))
-      .when(slides, (el) => el.child(slider(i, p))));
+      .child(div().relative().text_size(14.5).font_weight(weight)
+        .child(div().text_color(st.mark === "stop" ? p.warm : p.muted).child(st.label))
+        .when(st.mark !== "stop", (el) => el.child(grow(div().id(`update-step-label-${i}`).absolute().top(0).left(0)
+          .text_color(p.ink).opacity(todo ? 0 : 1).child(st.label), "opacity", EASES.label))))
+      .when(Boolean(st.note), (el) => el.child(div().text_size(12.5).text_color(p.muted).child(st.note))));
 }
 
 /** An older handoff, behind the front one: one line, click to open, × to dismiss.
