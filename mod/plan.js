@@ -114,17 +114,20 @@ export function toggleNote(openId, h) {
  * is shared no handoff shows; an update or Undo card, which shows no
  * command, still does. No window at all when there's nothing to show.
  * @param {{ visible: Handoff[], sharing: boolean, update: { title: string, line: string } | null, updateKey: string,
- *   undo: import("./data.js").Undo | null, records: Map<string, Handoff>, vp: Size, z: number, lastKey: string }} s
+ *   undo: import("./data.js").Undo | null, records: Map<string, Handoff>, vp: Size, z: number, lastKey: string, notes?: number }} s
+ * `notes`: how many of Herdr's notifications the toast makes room for. `content` is the key
+ * without them, so a reopen that only moves the toast can be told from one that changes it.
  */
-export function toastPlan({ visible, sharing, update, updateKey, undo, records, vp, z, lastKey }) {
+export function toastPlan({ visible, sharing, update, updateKey, undo, records, vp, z, lastKey, notes = 0 }) {
   const list = sharing ? [] : visible;
   // A dismissal's Undo, while it lasts and its handoff is still here to bring back.
   const u = undo && records.get(undo.terminal)?.at === undo.at ? undo : null;
-  const key = `${shownKey(list)}|${update ? updateKey : ""}|${u ? `${u.terminal}@${u.at}` : ""}|${vp.width}x${vp.height}|${z}`;
-  if (key === lastKey) return { key, changed: false, open: null };
-  if (!list.length && !update && !u) return { key, changed: true, open: null };
-  const frame = toastFrame(vp, toastHeight(list, Boolean(update), Boolean(u)), z);
-  return { key, changed: true, open: { frame, list: list.slice(0, 4), update, undo: u ? { app: u.app } : null } };
+  const content = `${shownKey(list)}|${update ? updateKey : ""}|${u ? `${u.terminal}@${u.at}` : ""}|${vp.width}x${vp.height}|${z}`;
+  const key = `${content}|${notes}`;
+  if (key === lastKey) return { key, content, changed: false, open: null };
+  if (!list.length && !update && !u) return { key, content, changed: true, open: null };
+  const frame = toastFrame(vp, toastHeight(list, Boolean(update), Boolean(u)), z, notes);
+  return { key, content, changed: true, open: { frame, list: list.slice(0, 4), update, undo: u ? { app: u.app } : null } };
 }
 
 /** What the toast window draws: its handoffs, none while sharing. @param {Handoff[]} list @param {boolean} sharing */

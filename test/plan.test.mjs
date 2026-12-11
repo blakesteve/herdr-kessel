@@ -87,7 +87,7 @@ test("toast: opens for what's waiting, at most four, sized for them", () => {
 
 test("toast: the same key opens nothing new; a change in what shows, the window or the zoom reopens", () => {
   const first = plan();
-  assert.deepEqual(plan({ lastKey: first.key }), { key: first.key, changed: false, open: null });
+  assert.deepEqual(plan({ lastKey: first.key }), { key: first.key, content: first.content, changed: false, open: null });
   assert.notEqual(plan({ visible: [h("t1", 300)] }).key, first.key);
   assert.notEqual(plan({ vp: { width: 1000, height: 900 } }).key, first.key);
   assert.notEqual(plan({ z: 1.5 }).key, first.key);
@@ -248,4 +248,15 @@ test("misSized: a dialog opened at another size than it needs reopens itself (an
   // No height in the props (opened by hand): nothing to compare, so no reopen and no loop.
   assert.equal(misSized(undefined, 600), false);
   assert.equal(misSized(Number.NaN, 600), false);
+});
+
+test("toast: making room for Herdr's notifications reopens it higher, as the same content", () => {
+  const first = plan();
+  const up = plan({ notes: 2, lastKey: first.key });
+  assert.equal(up.changed, true, "it moves");
+  assert.equal(up.content, first.content, "only moves: the watcher fades it in at its new spot");
+  assert.ok(up.open.frame.at.y < first.open.frame.at.y, "above where it sat");
+  assert.equal(up.open.frame.at.x, first.open.frame.at.x);
+  assert.deepEqual(up.open.frame, toastFrame(vp, toastHeight([h("t1", 300), h("t2", 200)]), 1, 2));
+  assert.equal(plan({ notes: 2, lastKey: up.key }).changed, false);
 });

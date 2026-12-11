@@ -187,6 +187,22 @@ and other languages don't.
   A handoff hides once you dismiss it or its file goes. The agent's status in
   Herdr plays no part, so a turn a background task or subagent starts doesn't
   hide it.
+- **The toast makes room for Herdr's notifications.** Herdr draws its own
+  notifications (an agent finished, herdr-scruffy's, any mod's `notify()`) in
+  a stack in the same corner, over every window. Herdr has no way for a mod to
+  see them, but `herdr-app status` lists each one, so while kessel's toast is
+  open, and only then, the watcher asks: about once a second for ten seconds
+  after the toast opens or an agent's status changes (when Herdr posts "agent
+  finished"), and about every five seconds otherwise. A call costs about 7 ms
+  of CPU, about 0.7% of one core at once a second. While notifications show,
+  the toast sits just above them, never above the window's top, and fades in
+  at its new spot (no fade with reduced motion). It settles back a couple of
+  seconds after they clear, so it doesn't bounce between two. If
+  `herdr-app` can't be run, kessel stops asking and the toast stays in its
+  corner. A layout that names its own notification mod (`"toast"`) gets that
+  one counted. kessel allows 70 px a notification, Herdr's own one-line card:
+  a notification whose body wraps to more lines can still cover the toast's
+  bottom edge. The toast can't be dragged; kessel places it.
 - **Copy all** joins the commands with ` && `, so they run in order and stop at
   the first failure. A heredoc's closing word must stand alone on its line, so
   after a command with a heredoc the `&&` goes at the end of its `<<` line and
@@ -381,6 +397,9 @@ import, and a test imports it directly.
   and which role a copy plays.
 - `mod/update.js`: the updater's checks, its install's steps, its rules and
   its dialog's words.
+- `mod/place.js`: where the toast sits around Herdr's notifications, and how
+  often the watcher asks how many show.
+- `mod/motion.js`: the update dialog's timing.
 - `mod/runcards.js`: herdr-scruffy's Run cards.
 - `mod/strip.js`: kessel's button on herdr-scruffy's strip: when it shows,
   publishing and clearing it, and the presses it answers.

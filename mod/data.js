@@ -3,6 +3,8 @@
 // the commands, which handoffs show, and how big the toast and overlay are.
 // No herdr or gpui imports, so `node --test` runs it as it is.
 
+import { toastBottom } from "./place.js";
+
 /** The schema version the hook writes (hook/save-handoff.mjs VERSION). */
 export const VERSION = 1;
 
@@ -451,14 +453,16 @@ export function toastHeight(list, update = false, undo = false) {
  * @param {{ width: number, height: number }} viewport window px
  * @param {number} height the toast's height at zoom 1
  * @param {number} zoom
+ * @param {number} [notes] how many of Herdr's notifications show: the toast sits above their stack (place.js), never above the window's top
  */
-export function toastFrame(viewport, height, zoom = 1) {
+export function toastFrame(viewport, height, zoom = 1, notes = 0) {
   const w = TOAST.width * zoom;
   const h = height * zoom;
+  const bottom = toastBottom(TOAST.bottom * zoom, notes, zoom);
   return {
     width: w,
     height: h,
-    at: { x: Math.max(0, viewport.width - w - TOAST.right * zoom), y: Math.max(0, viewport.height - h - TOAST.bottom * zoom) },
+    at: { x: Math.max(0, viewport.width - w - TOAST.right * zoom), y: Math.max(0, viewport.height - h - bottom) },
   };
 }
 

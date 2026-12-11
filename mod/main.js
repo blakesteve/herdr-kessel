@@ -22,7 +22,7 @@
 // calls Herdr: opening windows, reading shared state, the clipboard, timers.
 import { View, div } from "gpui-kit";
 import {
-  checking, closeOverlay, exec, fonts, home, nextCommand, openOverlay, props, readTextFile, run, setShared, settings, shared, theme,
+  agents, appHome, checking, closeOverlay, exec, fonts, home, nextCommand, openOverlay, props, readTextFile, run, setShared, settings, shared, theme,
   watchFolder,
 } from "herdr";
 import {
@@ -40,8 +40,9 @@ import {
   followStep, misSized, overlayNatural, pageTo, paletteAction, pickShown, progressWithRuns, roleOf, toastList, toastPlan, toggleNote, updateButtonAction,
   updateOpening, zoomOf,
 } from "./plan.js";
+import { GIVE_UP_AFTER, MOVE_FADE, NOTE_MOD, POLL, agentsKey, layoutOf, noteCount, noteModOf, placeStep, pollEvery } from "./place.js";
 import {
-  FLASH_MS as LAND_FLASH_MS, RUN_KEY, addEvent, bodyBeats, bodyKey, endOf, headsMoved, jumpState, keptRun, momentOf, nextChangeIn, present, runTook,
+  ENTER_MS, FLASH_MS as LAND_FLASH_MS, RUN_KEY, addEvent, bodyBeats, bodyKey, endOf, entering, headsMoved, jumpState, keptRun, momentOf, nextChangeIn, present, runTook,
 } from "./motion.js";
 import { MOTION, overlayCard, sharingCard, toastStack, updateDialog } from "./ui.js";
 import { BUTTONS_KEY, BUTTON_EVERY_MS, PRESS_KEY, buttonsStep, freshPress, listedAsAddon, stripButton } from "./strip.js";
@@ -248,6 +249,11 @@ export default class Kessel extends View {
     else if (this.role === "overlay") this.initOverlay(cx);
     else if (this.role === "update") this.initUpdate(cx);
     else if (this.role === "launch") this.initLaunch(cx);
+    else if (this.role === "toast" && props()?.fade && MOTION.on) {
+      // Reopened only to move (place.js): its first frame is clear, then it fades in.
+      this.fadeAt = Date.now();
+      cx.timer.after(ENTER_MS, (tcx) => tcx.notify());
+    }
   }
 
   // The launcher ------------------------------------------------------------
@@ -279,6 +285,23 @@ export default class Kessel extends View {
     this.toast = null;
     /** @type {string} what the toast window was last opened for */
     this.toastKey = "";
+    /** @type {string} the same, without where it sits: a reopen that only moves it fades in */
+    this.toastContent = "";
+    /** When the toast last opened for new content: notifications are likely just after. */
+    this.toastOpenedAt = 0;
+    /** @type {{ count: number, lowerSince: number | null }} the notifications the toast makes room for */
+    this.notes = { count: 0, lowerSince: null };
+    /** @type {string | null} the agents' statuses at the last look, and when they last changed */
+    this.agentsSeen = null;
+    this.agentsChangedAt = 0;
+    /** When to ask next, whether an ask is out, and how many in a row failed. */
+    this.nextAskAt = 0;
+    this.asking = false;
+    this.askFailures = 0;
+    /** @type {string | null} the layout whose notification mod is known, and that mod */
+    this.noteLayout = null;
+    /** @type {string | null} */
+    this.noteMod = null;
     /** When this watcher started: a Run-cards request from before it is stale. */
     this.startedAt = Date.now();
     /** @type {number | null} the last request acted on */
@@ -325,6 +348,9 @@ export default class Kessel extends View {
     });
     // Agents' turns and dismissals arrive by render; the timer settles the toast between them.
     cx.timer.every(1500, () => this.sync());
+    // Herdr's notifications: while the toast is open, and only then, ask how many show (place.js).
+    cx.spawn(async () => { await readMotion(); });
+    cx.timer.every(POLL.fast, (tcx) => this.placeTick(tcx));
     // scruffyherdr's Run cards: offer ⤢ kessel while its model is there, and
     // answer the rail's clicks. Without scruffyherdr, neither writes anything.
     // The strip's ⬆ kessel button, while an update waits, the same way.
@@ -441,23 +467,81 @@ export default class Kessel extends View {
     const plan = toastPlan({
       visible: visible(this.records), sharing: sharing(shared(SHARE_KEY)), update: updateCard(),
       updateKey: updateKey(lastChecked()?.result ?? null), undo: pendingUndo(), records: this.records,
-      vp: viewport(), z: zoom(), lastKey: this.toastKey,
+      vp: viewport(), z: zoom(), lastKey: this.toastKey, notes: this.notes.count,
     });
     if (!plan.changed) return;
     this.toastKey = plan.key;
+    // Only moved (to make room, or settling back): it fades in at its new spot, so the jump doesn't read as one.
+    const moved = Boolean(this.toast) && plan.content === this.toastContent;
+    if (plan.content !== this.toastContent) this.toastOpenedAt = Date.now();
+    this.toastContent = plan.content;
     if (this.toast) closeOverlay(this.toast);
     this.toast = null;
-    if (!plan.open) return;
+    if (!plan.open) {
+      // Closed: the next toast starts in its corner.
+      this.notes = { count: 0, lowerSince: null };
+      return;
+    }
     const { frame, list, update, undo } = plan.open;
     this.toast = openOverlay({
       mod: "kessel", kind: "window", frame: "none", width: frame.width, height: frame.height, at: frame.at,
-      props: { role: "toast", list: list.map(slim), update, undo },
+      props: { role: "toast", list: list.map(slim), update, undo, fade: moved },
+    });
+  }
+
+  /**
+   * Once a second: while the toast is open, ask Herdr how many notifications
+   * show, as often as place.js says, and make room for them. With no toast,
+   * nothing is asked and the count starts over.
+   * @param {Cx} cx
+   */
+  placeTick(cx) {
+    if (this.closed) return;
+    if (!this.toast || this.askFailures >= GIVE_UP_AFTER) {
+      this.notes = { count: 0, lowerSince: null };
+      this.nextAskAt = 0;
+      return;
+    }
+    const now = Date.now();
+    const seen = agentsKey(agents());
+    if (this.agentsSeen != null && seen !== this.agentsSeen) this.agentsChangedAt = now;
+    this.agentsSeen = seen;
+    if (this.asking || now < this.nextAskAt) return;
+    this.asking = true;
+    cx.spawn(async () => {
+      /** @type {number | null} */
+      let count = null;
+      try {
+        // This Herdr's own window, even when it was started with another home.
+        const r = await exec("env", [`HERDR_APP_HOME=${appHome()}`, "herdr-app", "status"], { timeout: 3000 });
+        if (r.code === 0) {
+          // A layout can name its own notification mod: count that one.
+          const layout = layoutOf(r.stdout);
+          if (layout && layout !== this.noteLayout) {
+            this.noteLayout = layout;
+            this.noteMod = noteModOf(await readTextFile(`${appHome()}/layouts/${layout}.json`).catch(() => null));
+          }
+          count = noteCount(r.stdout, this.noteMod ?? NOTE_MOD);
+        }
+      } catch {
+        count = null;
+      }
+      this.askFailures = count == null ? this.askFailures + 1 : 0;
+      this.asking = false;
+      const at = Date.now();
+      if (this.closed || !this.toast) return;
+      const next = placeStep(this.notes, count, at);
+      const changed = next.count !== this.notes.count;
+      this.notes = next;
+      this.nextAskAt = at + pollEvery({ openedAt: this.toastOpenedAt, changedAt: this.agentsChangedAt, settling: next.lowerSince != null }, at);
+      if (changed) this.sync();
     });
   }
 
   async close() {
     if (this.role === "watch") this.withdraw();
     if (this.role === "watch" && this.toast) closeOverlay(this.toast);
+    if (this.role === "watch") this.toast = null;
     if (this.role === "overlay" && open.id === props()?.overlay) open.id = null;
     if (this.role === "update" && updateOpen.id === props()?.overlay) updateOpen.id = null;
     this.closed = true;
@@ -820,7 +904,9 @@ export default class Kessel extends View {
       const update = props()?.update ?? null;
       const undo = props()?.undo ?? null;
       if (!list.length && !update && !undo) return div().size(2);
-      return toastStack(list, update, progress, p, f, {
+      const clear = entering(this.fadeAt ?? 0, Date.now(), MOTION.on);
+      const fade = (/** @type {any} */ el) => (MOTION.on ? el.transition("opacity", MOVE_FADE) : el);
+      return fade(div().id("kessel-toast-fade").size_full().flex().flex_col().justify_end().opacity(clear ? 0 : 1)).child(toastStack(list, update, progress, p, f, {
         scenes: scenesOn(),
         undo,
         undoDismiss: () => undoDismiss(),
@@ -837,7 +923,7 @@ export default class Kessel extends View {
         copyMessage: (h, cx2) => {
           if (h.architect?.kind === "message") copyAndFlash(this, `${h.terminal}:msg`, copyText(h.architect.text), cx2);
         },
-      });
+      }));
     }
     if (sharing(shared(SHARE_KEY))) {
       // Sharing the screen: no real command shows while it lasts.
