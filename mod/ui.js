@@ -1,13 +1,15 @@
 // @ts-check
 // How the toast and the overlay look: element builders only. The views in
-// main.js hand in the data, the palette and what each click does.
+// main.js hand in the data, the palette and what each click does; what each
+// part says and which state it's in are view.js's, and tested there.
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import {
-  GLASS, OVERLAY, SCENE_PX, TOAST, clock, copyAllPlan, dayLabel, doneCount, firstLine, initial, messageHeight, plain, sceneFor,
-  summaryLines, firstUndone, waitShort, waitingOn, waitsOf,
+  GLASS, OVERLAY, SCENE_PX, TOAST, copyAllPlan, doneCount, firstLine, initial, messageHeight, plain, sceneFor, summaryLines, waitsOf,
 } from "./data.js";
+import { compactWords, copyAllHint, headerButtons, pagerState, rowState, subline, waitNote, waitState } from "./view.js";
 import { alpha, tileFor } from "./look.js";
+import { UPDATE, isMainButton } from "./update.js";
 
 /** @typedef {import("./data.js").Handoff} Handoff */
 /** @typedef {import("./data.js").Progress} Progress */
@@ -58,14 +60,6 @@ function tile(app, size, radius, text) {
   return div().flex_none().size(size).rounded(radius).bg(tileFor(app))
     .flex().items_center().justify_center()
     .text_size(text).font_weight(700).text_color("#ffffff").child(initial(app));
-}
-
-/** "demo-app · demo/branch · done 5:52 PM" */
-/** @param {Handoff} h @param {boolean} withBranch */
-function subline(h, withBranch) {
-  if (h.source === "run") return `${h.app} · Run cards on the rail · opened ${clock(h.at)}`;
-  const day = dayLabel(h.at, Date.now());
-  return [h.app, withBranch ? h.branch : null, `done ${day ? `${day}, ` : ""}${clock(h.at)}`].filter(Boolean).join(" · ");
 }
 
 /** A command row's number box: its number, or ✓ once copied.
@@ -159,18 +153,6 @@ function updateCard(w, p, on) {
   () => on.openUpdate());
 }
 
-/** The update dialog's size in px for `w`: its width, and a height that fits what it says.
- * @param {import("./update.js").DialogWords} w */
-export function updateDialogSize(w) {
-  const U = UPDATE;
-  const textW = U.width - 2 * U.pad;
-  const lines = w.lines.reduce((n, l) => n + Math.max(1, Math.ceil((l.length * 7.7) / textW)), 0);
-  const lineGaps = Math.max(0, w.lines.length - 1) * U.lineGap;
-  const changes = w.changes.length ? U.label + U.labelGap + w.changes.length * U.change + (w.more ? U.change : 0) + U.gap : 0;
-  return { width: U.width, height: U.pad + U.title + U.gap + lines * U.line + lineGaps + U.gap + changes + U.buttons + U.pad + 12 };
-}
-
-const UPDATE = { width: 520, pad: 24, title: 30, gap: 16, line: 20, lineGap: 6, label: 16, labelGap: 8, change: 24, buttons: 40 };
 
 /**
  * The update dialog.
@@ -189,7 +171,7 @@ export function updateDialog(w, p, f, onButton) {
       .when(Boolean(c.pr), (el) => el.child(div().flex_none().text_size(11.5).text_color(p.dim).child(c.pr)))))
     .when(w.more > 0, (el) => el.child(div().h(U.change).text_size(12).text_color(p.dim).child(`and ${w.more} more`)));
   const buttons = w.buttons.map((b, i) => {
-    const main = i === w.buttons.length - 1 && b.id !== "close";
+    const main = isMainButton(w.buttons, i);
     return button(`update-${b.id}`, div().flex_none().h(U.buttons).px(18).rounded(12).flex().items_center()
       .text_size(13.5).font_weight(main ? 600 : 500)
       .when(main, (el) => el.bg(p.button).text_color("#ffffff").hover((st) => st.bg(p.buttonHover)))
@@ -212,9 +194,7 @@ export function updateDialog(w, p, f, onButton) {
 /** An older handoff, behind the front one: one line, click to open, × to dismiss.
  * @param {Handoff} h @param {Palette} p @param {ToastActions} on */
 function compactToast(h, p, on) {
-  const n = h.commands.length;
-  const kind = h.architect?.kind === "sent" ? "A" : h.architect?.kind === "message" ? "B" : null;
-  const words = [plain(h.title), kind, `${n} command${n === 1 ? "" : "s"}`].filter(Boolean).join(" · ");
+  const words = compactWords(h);
   return button(`compact-${h.terminal}`, h_flex().h(TOAST.compact).flex_none().items_center().gap(10)
     .rounded(14).border(1).border_color(p.edgeQuiet).bg(on.scenes ? p.cardSolid : p.compact).px(14)
     .hover((s) => s.border_color(p.edge))
@@ -236,13 +216,12 @@ function frontToast(h, pr, p, f, on) {
     .child(tile(h.app, 28, 9, 13))
     .child(v_flex().flex_1().min_w(0)
       .child(div().truncate().text_size(14.5).font_weight(600).child(plain(h.title) || h.app))
-      .child(div().truncate().text_size(11.5).text_color(p.muted).child(waitNote(subline(h, false), h, pr))))
+      .child(div().truncate().text_size(11.5).text_color(p.muted).child(waitNote(subline(h, false, Date.now()), h, pr))))
     .child(button(`x-${h.terminal}`, div().flex_none().size(32).rounded(9).bg(p.well).flex().items_center().justify_center()
       .text_size(15).text_color(p.muted).hover((s) => s.bg(p.hover).text_color(p.soft)).child("×"), () => on.dismiss(h)));
 
   const rows = shownRows.map((cmd, i) => {
-    const isDone = pr.done.includes(i);
-    const isNext = firstUndone(pr, n) === i;
+    const { isDone, isNext } = rowState(pr, n, i);
     const line = firstLine(cmd);
     const flash = on.flash === `${h.terminal}:${i}`;
     return button(`row-${h.terminal}-${i}`, h_flex().h(TOAST.row).flex_none().items_center().gap(10).rounded(10).border(1)
@@ -300,13 +279,6 @@ function progressFill(pct, width, p) {
   return MOTION.on ? fill.transition("width", BAR_EASE) : fill;
 }
 
-/** The toast's subline, with what the next command waits on, when it sits after a wait.
- * @param {string} line @param {Handoff} h @param {Progress} pr */
-function waitNote(line, h, pr) {
-  const w = waitingOn(h, pr);
-  return w ? `${line} · waits on ${waitShort(plain(w.text))}` : line;
-}
-
 /**
  * A wait between two commands: amber, the ⏸ and what to wait for. It lights
  * up when the next command is the one after it, and says "Waiting" once ↵
@@ -314,20 +286,19 @@ function waitNote(line, h, pr) {
  * @param {import("./data.js").Wait} w @param {Progress} pr @param {number} n @param {Palette} p
  */
 function waitRow(w, pr, n, p) {
-  const at = firstUndone(pr, n);
-  const here = at === w.after + 1;
-  const held = here && (pr.seen ?? []).includes(w.after);
-  const past = at > w.after + 1;
+  const { state, word, hint } = waitState(w, pr, n);
+  const here = state === "here" || state === "held";
+  const held = state === "held";
   const row = h_flex().h(OVERLAY.wait).flex_none().items_center().gap(10).rounded(12).border(1).px(14).text_size(12.5);
-  if (past) {
+  if (state === "past") {
     return row.bg(p.well).border_color(p.wellEdge).text_color(p.muted)
       .child(div().flex_none().child("⏸")).child(div().flex_1().min_w(0).truncate().child(plain(w.text)));
   }
   return row.bg(held ? p.warmWashOn : p.warmWash).border_color(here ? p.warm : p.warmEdge).text_color(p.warmInk)
     .child(div().flex_none().font_weight(700).child("⏸"))
-    .child(div().flex_none().font_weight(600).child(held ? "Waiting:" : "Wait:"))
+    .child(div().flex_none().font_weight(600).child(word))
     .child(div().flex_1().min_w(0).truncate().child(plain(w.text)))
-    .when(here, (el) => el.child(div().flex_none().text_size(11.5).font_weight(600).child(held ? "↵ goes on" : "↵ stops here")));
+    .when(Boolean(hint), (el) => el.child(div().flex_none().text_size(11.5).font_weight(600).child(hint)));
 }
 
 /**
@@ -343,11 +314,12 @@ function pagerRow(pg, p) {
     ? button(id, div().flex_none().px(10).py(4).rounded(8).border(1).border_color(p.edgeQuiet).bg(p.well)
       .text_size(12).font_weight(600).text_color(p.soft).hover((st) => st.bg(p.hover)).child(words), (_e, cx) => go(cx))
     : div().flex_none().px(10).py(4).rounded(8).border(1).border_color(p.edgeQuiet).text_size(12).text_color(p.dim).child(words);
+  const can = pagerState(pg);
   return h_flex().h(OVERLAY.others).flex_none().items_center().gap(8)
     .child(div().flex_none().text_size(11.5).font_weight(600).text_color(p.muted).child("EARLIER HANDOFFS"))
-    .child(step("page-earlier", "‹ Earlier", pg.index < pg.count - 1, pg.earlier))
-    .child(div().flex_none().text_size(12).text_color(p.soft).child(`${pg.index + 1} of ${pg.count}`))
-    .child(step("page-later", "Later ›", pg.index > 0, pg.later))
+    .child(step("page-earlier", "‹ Earlier", can.earlier, pg.earlier))
+    .child(div().flex_none().text_size(12).text_color(p.soft).child(can.text))
+    .child(step("page-later", "Later ›", can.later, pg.later))
     .child(div().flex_1())
     .when(Boolean(pg.back), (el) => el.child(button("page-back", div().flex_none().px(10).py(4).rounded(8)
       .text_size(12).text_color(p.dim).hover((st) => st.bg(p.hover).text_color(p.soft)).child("Back to waiting"), () => pg.back())));
@@ -411,17 +383,18 @@ export function overlayCard(h, others, pr, p, f, on) {
   if (on.scenes) card.relative().overflow_hidden().children(backdrop(h, p));
   const n = h.commands.length;
   const done = doneCount(pr, n);
+  const extra = headerButtons({ paging: Boolean(on.pager), earlierCount: on.earlierCount, live: on.live });
 
   const header = h_flex().h(O.header).flex_none().items_center().gap(12)
     .child(tile(h.app, 34, 10, 15))
     .child(v_flex().flex_1().min_w(0).gap(2)
       .child(div().truncate().text_size(17).font_weight(600).child(plain(h.title) || h.app))
-      .child(div().truncate().text_size(12).text_color(p.muted).child(subline(h, true))))
+      .child(div().truncate().text_size(12).text_color(p.muted).child(subline(h, true, Date.now()))))
     .when(Boolean(h.model), (el) => el.child(div().flex_none().px(9).py(3).rounded(999).bg(p.chip)
       .text_size(11).font_weight(600).text_color(p.chipInk).child(h.model)))
-    .when(!on.pager && on.earlierCount > 1, (el) => el.child(button("earlier", div().flex_none().px(10).py(4).rounded(8)
+    .when(extra.earlier, (el) => el.child(button("earlier", div().flex_none().px(10).py(4).rounded(8)
       .text_size(12).text_color(p.dim).hover((s) => s.bg(p.hover).text_color(p.soft)).child("Earlier"), () => on.openHistory())))
-    .when(on.live, (el) => el.child(button("dismiss", div().flex_none().px(10).py(4).rounded(8).text_size(12).text_color(p.dim)
+    .when(extra.dismiss, (el) => el.child(button("dismiss", div().flex_none().px(10).py(4).rounded(8).text_size(12).text_color(p.dim)
       .hover((s) => s.bg(p.hover).text_color(p.soft)).child("Dismiss"), () => on.dismiss())));
 
   const head = v_flex().flex_none().gap(10).child(header);
@@ -464,14 +437,10 @@ export function overlayCard(h, others, pr, p, f, on) {
     const pct = n ? done / n : 0;
     const waits = waitsOf(h);
     const rows = h.commands.map((cmd, i) => {
-      const isDone = pr.done.includes(i);
-      const isNext = firstUndone(pr, n) === i;
-      const line = firstLine(cmd);
       // A Run card's last run, when the rail opened them: ran clean, failed, or running.
-      const res = on.results?.[i] ?? null;
-      const ran = res?.kind === "clean" ? "ran ✓" : res?.kind === "failed" ? `exit ${res.exit}` : res?.kind === "running" ? "running" : null;
-      const tag = on.flash === `cmd:${i}` ? "copied" : ran ?? (isDone ? "copied" : isNext ? "copy" : "");
-      const tagColor = res?.kind === "failed" ? p.warm : res?.kind === "running" ? p.soft : isDone || tag === "copied" ? p.good : p.accentInk;
+      const { isDone, isNext, tag, tone } = rowState(pr, n, i, { flashed: on.flash === `cmd:${i}`, result: on.results?.[i] ?? null });
+      const line = firstLine(cmd);
+      const tagColor = { good: p.good, warm: p.warm, soft: p.soft, accent: p.accentInk }[tone];
       return button(`cmd-${i}`, h_flex().h(O.row).flex_none().items_center().gap(12).rounded(12).border(1)
         .border_color(isNext ? p.accent : p.rowEdge).bg(isNext ? p.accentWash : p.row).px(12)
         .hover((st) => st.border_color(p.accent))
@@ -500,9 +469,7 @@ export function overlayCard(h, others, pr, p, f, on) {
       .child(button("copy-all", div().flex_none().h_full().px(20).rounded(12).bg(p.button).flex().items_center()
         .text_size(13.5).font_weight(600).text_color("#ffffff").hover((st) => st.bg(p.buttonHover))
         .child(plan.label), (_e, cx) => on.copyAll(cx)))
-      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(p.dim).child(waitsOf(h).length
-        ? "joined with &&, never past a wait · nothing runs until you press Enter"
-        : "joined with && · no newline, so nothing runs until you press Enter")))
+      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(p.dim).child(copyAllHint(waitsOf(h).length > 0))))
     .when(n === 0, (el) => el.child(div().flex_1()))
     .child(h_flex().flex_none().gap(6).child(kbd(p, "↵ copy next"))
       .when(Boolean(on.pager), (el) => el.child(kbd(p, "← → page")))

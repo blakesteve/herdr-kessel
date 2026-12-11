@@ -279,12 +279,55 @@ card's run ends) isn't a reply, so it doesn't clear a handoff.
 ## Development
 
 ```sh
-npm test                           # node --test: the parser and waits, the hook, history and undo, copy, the scenes' contrast, the updater
+npm test                           # node --test: every test, no dependencies
+npm run coverage                   # the tests again, with coverage of every mod/ and hook/ file, and its floor
 node scripts/make-scenes.mjs       # redraw mod/scenes/*.svg from code
-npm run typecheck                  # tsc over the mod, against Herdr's own .d.ts files
+npm run typecheck                  # tsc over the whole mod, against Herdr's own .d.ts files
+npm run typecheck:ci               # tsc over the mod's pure modules only, as CI runs it
 npm run check                      # herdr-app check on the installed mod
 node scripts/check-clipboard.mjs   # in a running Herdr on macOS: every copy, byte for byte
 ```
+
+### Tests
+
+The tests use Node's own runner, so there's nothing to install. They test
+kessel's decisions, not Herdr: every rule lives in a module with no Herdr
+import, and a test imports it directly.
+
+- `mod/data.js`: handoffs, copy progress, waits, dismissals, sizes.
+- `mod/view.js`: what the toast and overlay say, and which row and wait are lit.
+- `mod/plan.js`: what the watcher, the overlay and the update dialog decide:
+  sizes, folder changes, the toast window, paging, palette commands and keys.
+- `mod/update.js`: the updater's checks, its rules and its dialog's words.
+- `mod/runcards.js`: scruffyherdr's Run cards.
+- `mod/look.js`, and the hook's `hook/parse.mjs` and `hook/save-handoff.mjs`.
+
+What isn't tested is the Herdr glue: `main.js`, `ui.js`, `store.js` and
+`updater.js`, which open windows, read and write shared state and files,
+draw with gpui-kit, and run git. They hold no decisions of their own; that's
+the rule for changing them. A change that adds one puts it in a pure module,
+with a test.
+
+`npm run coverage` counts every file under `mod/` and `hook/`. Node lists
+only the files a test loads, and the glue imports Herdr's modules, which
+exist only inside Herdr. So for this run alone, `test/coverage/stub-herdr.mjs`
+lets Node load the glue: each Herdr name is a stub that throws if called.
+Loading runs only a file's top level, so the glue's functions count as
+untested rather than vanishing from the report. No test asserts through the
+stubs. Read the glue's rows with that in mind: their 0% of functions is the
+true figure; their line figure is only what loading runs (imports,
+constants, declarations), and their branches show 100% because a function
+that never runs reports none.
+
+The run fails when coverage falls under its floor: 73% of lines, 94% of
+branches, 68% of functions, across every file, the glue included. Raise the
+floor when coverage rises.
+
+**CI** (`.github/workflows/ci.yml`) runs on every pull request and every push
+to `main`: `npm test`, `npm run coverage` and `npm run typecheck:ci`, on
+Ubuntu 24.04 and the Node in `.nvmrc`. It can't run `herdr-app check`, which
+needs Herdr, or the full `npm run typecheck`, which needs the declarations
+Herdr writes on each start; run both locally before a pull request.
 
 `npm run typecheck` runs through the installed link, so the mod's
 `jsconfig.json` finds `herdr.d.ts` in `~/.config/herdr-app` and the

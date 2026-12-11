@@ -1,0 +1,37 @@
+# Every pull request, and every push to main: the tests, the coverage floor
+# and the type check. No dependencies to install: kessel's tests use Node's
+# own runner and coverage, and the type check fetches TypeScript through npx.
+#
+# Not here: herdr-app check, which needs Herdr itself, and the full type
+# check of the Herdr glue, which needs the declarations Herdr writes on each
+# start. Run both locally (README, Tests).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests, coverage, types
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - name: Tests
+        run: npm test
+      - name: Coverage floor
+        run: npm run coverage
+      - name: Type check
+        run: npm run typecheck:ci

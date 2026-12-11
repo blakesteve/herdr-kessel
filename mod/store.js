@@ -1,11 +1,14 @@
 // @ts-check
-// Reading the hook's files and kessel's shared state. Uses herdr, so the
-// views import it; the pure rules it applies are in data.js.
+// Reading the hook's files and kessel's shared state: glue only. Uses herdr,
+// so the views import it; every rule it applies is in data.js, and tested there.
 import * as fs from "fs/promises";
 import { home, readTextFile, setShared, shared } from "herdr";
 import {
-  afterCopy, afterCopyMany, afterHold, allHandoffs, dismissWith, liveUndo, progressOf, readHandoff, shown, undoWith, withProgress,
+  afterCopy, afterCopyMany, afterHold, allHandoffs, asRecord, dismissWith, historyFileNames, liveFileNames, liveUndo, progressOf,
+  readHandoff, scenesOnFrom, shown, undoWith, withProgress,
 } from "./data.js";
+
+export { slim } from "./data.js";
 
 /** @typedef {import("./data.js").Handoff} Handoff */
 /** @typedef {import("./data.js").Progress} Progress */
@@ -23,7 +26,7 @@ export const SCENES_ON = "kessel.scenes";
 
 /** Whether the space scenes show behind the cards (on unless turned off). */
 export function scenesOn() {
-  return shared(SCENES_ON) !== false;
+  return scenesOnFrom(shared(SCENES_ON));
 }
 
 /** @param {boolean} on */
@@ -45,8 +48,7 @@ export async function loadAll() {
   } catch {
     return out;
   }
-  for (const n of names) {
-    if (!/^[A-Za-z0-9_-]+\.json$/.test(n)) continue;
+  for (const n of liveFileNames(names)) {
     const h = await loadOne(`${folder()}/${n}`);
     if (h) out.set(h.terminal, h);
   }
@@ -68,7 +70,7 @@ export async function loadHistory(live) {
   } catch {
     return allHandoffs(out, live.values());
   }
-  for (const n of names.filter((x) => /^\d{15}-[A-Za-z0-9_-]+\.json$/.test(x)).sort().reverse().slice(0, 50)) {
+  for (const n of historyFileNames(names)) {
     const h = await loadOne(`${folder()}/history/${n}`);
     if (h) out.push(h);
   }
@@ -88,8 +90,7 @@ export async function loadOne(path) {
 
 /** @returns {Record<string, number>} */
 export function dismissed() {
-  const d = shared(DISMISSED);
-  return d && typeof d === "object" ? /** @type {Record<string, number>} */ (d) : {};
+  return asRecord(shared(DISMISSED));
 }
 
 /** Dismisses `h`: its toast goes, and it stays gone until the agent hands off
@@ -115,8 +116,7 @@ export function undoDismiss() {
 
 /** @returns {Record<string, Progress>} */
 function allProgress() {
-  const p = shared(PROGRESS);
-  return p && typeof p === "object" ? /** @type {Record<string, Progress>} */ (p) : {};
+  return asRecord(shared(PROGRESS));
 }
 
 /** @param {Handoff} h */
@@ -149,11 +149,4 @@ export function markHeld(h, w) {
  */
 export function visible(records) {
   return shown([...records.values()], dismissed());
-}
-
-/** A handoff without its raw markdown: what travels in an overlay's props.
- * @param {Handoff} h */
-export function slim(h) {
-  const { markdown: _m, ...rest } = /** @type {any} */ (h);
-  return /** @type {Handoff} */ (rest);
 }

@@ -1,20 +1,19 @@
 // @ts-check
 // kessel's updater, the part that touches the machine: git in the clone the
 // mod runs from, the cached answer, the shared state the toast and the
-// dialog read, and the install lock. The decisions are update.js's.
+// dialog read, and the install lock. Glue only: every decision is
+// update.js's, and tested there.
 import { appHome, exec, readTextFile, setShared, shared, writeTextFile } from "herdr";
-import { check, checkLocal, due, install } from "./update.js";
+import {
+  KEYS, LOCKED, STOPPED, cardDismissedFrom, changedCheck, check, checkLocal, checksOnFrom, checksValue, due, install, installStateOf,
+  parseCache, updateKey, validChecked, wantsLocalRefresh,
+} from "./update.js";
+
+export { KEYS, updateKey };
 
 /** @typedef {import("./update.js").Check} Check */
 /** @typedef {import("./update.js").Installed} Installed */
 /** @typedef {{ at: number, result: Check }} Checked */
-
-/** Shared state: the latest check, whether checks are off, the update the card was dismissed for. */
-export const KEYS = {
-  checked: "kessel.update", off: "kessel.updates", dismissed: "kessel.update.dismissed",
-  /** An install under way (its target), and how the last one ended, for any dialog open or reopened. */
-  installing: "kessel.update.installing", installed: "kessel.update.installed",
-};
 
 /** The mod's own link; git follows it to the clone. */
 const clone = () => `${appHome()}/mods/kessel`;
@@ -29,29 +28,22 @@ const git = async (args, timeout) => {
 
 /** Whether update checks are on (the default). */
 export function checksOn() {
-  return shared(KEYS.off) !== "off";
+  return checksOnFrom(shared(KEYS.off));
 }
 
 /** @param {boolean} on */
 export function setChecks(on) {
-  setShared(KEYS.off, on ? null : "off");
+  setShared(KEYS.off, checksValue(on));
 }
 
 /** The latest check, from shared state. @returns {Checked | null} */
 export function lastChecked() {
-  const v = /** @type {any} */ (shared(KEYS.checked));
-  return v && typeof v === "object" && Number.isFinite(v.at) && v.result?.kind ? v : null;
-}
-
-/** What identifies the waiting update, so dismissing its card lasts until a newer one. @param {Check | null} c */
-export function updateKey(c) {
-  if (!c) return "";
-  return c.kind === "ready" ? c.target : c.kind === "refused" ? `${c.reason}:${c.branch}:${c.ahead}:${c.behind}` : "";
+  return validChecked(shared(KEYS.checked));
 }
 
 /** Whether the card was dismissed for this update. @param {Check | null} c */
 export function cardDismissed(c) {
-  return shared(KEYS.dismissed) === updateKey(c);
+  return cardDismissedFrom(shared(KEYS.dismissed), c);
 }
 
 /** @param {Check | null} c */
@@ -62,12 +54,8 @@ export function dismissCard(c) {
 /** On a start: the cached answer into shared state, so the card shows without any network. */
 export async function loadCache() {
   if (lastChecked()) return;
-  try {
-    const v = JSON.parse((await readTextFile(cachePath())) ?? "null");
-    if (v && Number.isFinite(v.at) && v.result?.kind) setShared(KEYS.checked, v);
-  } catch {
-    // no cache yet
-  }
+  const v = parseCache(await readTextFile(cachePath()).catch(() => null));
+  if (v) setShared(KEYS.checked, v);
 }
 
 /** @param {Checked} checked */
@@ -101,19 +89,14 @@ export async function checkIfDue(force = false) {
  */
 export async function refreshLocal() {
   const last = lastChecked();
-  if (!checksOn() || !last || last.result.kind === "offline") return;
+  if (!wantsLocalRefresh(checksOn(), last)) return;
   const result = await checkLocal(git);
-  if (JSON.stringify(result) !== JSON.stringify(last.result)) await share(result, last.at);
+  if (changedCheck(result, last.result)) await share(result, last.at);
 }
 
 /** The install under way, or how the last one ended (within the hour), from shared state. */
 export function installState() {
-  const running = shared(KEYS.installing);
-  const ended = /** @type {any} */ (shared(KEYS.installed));
-  return {
-    running: typeof running === "string" ? running : null,
-    ended: ended && Number.isFinite(ended.at) && Date.now() - ended.at < 3600 * 1000 ? /** @type {Installed} */ (ended.result) : null,
-  };
+  return installStateOf(shared(KEYS.installing), shared(KEYS.installed), Date.now());
 }
 
 /** Clears how the last install ended, once a dialog has moved past it. */
@@ -135,10 +118,10 @@ export async function installUpdate(ready) {
   // A lock older than ten minutes is left from a crash: clear it.
   await exec("find", [lockPath(), "-maxdepth", "0", "-mmin", "+10", "-exec", "rmdir", "{}", ";"]).catch(() => null);
   const locked = await exec("mkdir", [lockPath()]).catch(() => ({ code: 1 }));
-  if (locked.code !== 0) return { kind: "failed", reason: "another update is already running.", unchanged: true };
+  if (locked.code !== 0) return LOCKED;
   setShared(KEYS.installing, ready.target);
   /** @type {Installed} */
-  let result = { kind: "failed", reason: "git stopped before it finished.", unchanged: false };
+  let result = STOPPED;
   try {
     result = await install(git, ready);
   } catch {

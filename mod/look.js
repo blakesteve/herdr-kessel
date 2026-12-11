@@ -9,7 +9,7 @@
 // there for the B (paste-it) accent, so the toast sits in the same scene as
 // the rail. Without it, kessel's own palette below stands.
 
-/** @typedef {import("gpui-kit").Color} Hex `#rrggbb` or `#rrggbbaa` */
+/** @typedef {`#${string}`} Hex `#rrggbb` or `#rrggbbaa`: gpui-kit's Color, spelled here so this file needs no Herdr types */
 
 /** kessel's own palette, from the design (dark glass). */
 export const PALETTE = /** @type {const} @satisfies {Record<string, Hex>} */ ({

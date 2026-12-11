@@ -541,3 +541,35 @@ export function overlayHeight(h, others = 0) {
   y += O.gap + O.footer + O.padBottom;
   return y + 2;
 }
+
+// What store.js reads from disk and shared state, decided here --------------
+
+/** The names in the hook's folder that are live handoffs: `<terminal>.json`. @param {string[]} names */
+export function liveFileNames(names) {
+  return names.filter((n) => /^[A-Za-z0-9_-]+\.json$/.test(n));
+}
+
+/** How many kept handoffs history/ shows. */
+export const HISTORY_SHOWN = 50;
+
+/** The names in history/ to read: `<15-digit at>-<terminal>.json`, newest first, at most HISTORY_SHOWN. @param {string[]} names */
+export function historyFileNames(names) {
+  return names.filter((x) => /^\d{15}-[A-Za-z0-9_-]+\.json$/.test(x)).sort().reverse().slice(0, HISTORY_SHOWN);
+}
+
+/** A shared value that should be a record (dismissals, progress), or an empty one. @param {unknown} v */
+export function asRecord(v) {
+  return v && typeof v === "object" ? /** @type {Record<string, any>} */ (v) : {};
+}
+
+/** Whether the scenes show: on unless turned off. @param {unknown} v shared("kessel.scenes") */
+export function scenesOnFrom(v) {
+  return v !== false;
+}
+
+/** A handoff without its raw markdown: what travels in an overlay's props.
+ * @param {Handoff} h @returns {Handoff} */
+export function slim(h) {
+  const { markdown: _m, ...rest } = /** @type {any} */ (h);
+  return /** @type {Handoff} */ (rest);
+}
