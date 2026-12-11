@@ -91,7 +91,7 @@ UI font, else Geist.
 | Key | Where | What |
 | --- | --- | --- |
 | ⌘⇧O (the letter O) | anywhere | Open the newest handoff; again to close it |
-| ↵ | the overlay | Copy the next command |
+| ↵ | the overlay | Copy the next command; at a wait, stop once, then go on |
 | ← → | earlier handoffs | Page to an earlier or later one |
 | Esc | the overlay | Close it; the handoff stays |
 
@@ -116,6 +116,12 @@ it: put it in the agent's instructions.
      block tagged `text`, ready to paste.
 4. **The commands:** one per fenced block tagged `bash`, in the order to run
    them. Each block's text is copied exactly as written.
+   - **A wait**, where you must stop between two commands (CI must pass, a PR
+     must be merged, a publish must land): one line between the two blocks,
+     starting `⏸ Wait:`, saying what to wait for. The overlay draws it as an
+     amber break, the commands keep their numbers across it, and **Copy all**
+     and ↵ stop there (see below). A wait before the first command or after
+     the last is plain text.
 5. **One line after them**, such as what `git status --short` should print.
    The overlay shows it under the commands.
 
@@ -145,6 +151,14 @@ git push
 `git status --short` should print nothing after the commit.
 ````
 
+**Copy all** copies only the commands not copied yet, so nothing already run
+runs twice. With waits it copies one stretch at a time, up to the next wait,
+and its label says so ("Copy 4, to the wait"); after the wait, the next press
+copies the next stretch. Once every command is copied it reads "Copied all N
+✓" and copies nothing. ↵ copies up to a wait, then stops: the first press
+there lights the wait ("Waiting: CI green…"), the next goes past it. While the
+next command sits after a wait, the toast says what it waits on.
+
 A message without the banner is not a handoff, and the hook writes nothing for
 it. Blocks tagged `sh`, `shell` or `zsh` count as commands too; untagged blocks
 and other languages don't.
@@ -160,7 +174,9 @@ and other languages don't.
   model and the time. It keeps a copy in `~/.config/herdr-kessel/history/`
   (the newest 50 handoffs, none older than 30 days). When you send that agent
   a message (`UserPromptSubmit`), it removes the live file; the copy in
-  history stays. It always exits 0, and it never blocks Claude. Everything it
+  history stays. A prompt scruffyherdr types for the agent when a Run card's
+  command ends (it starts `[herdr-kit] ▶ Run`) isn't a reply, so the handoff
+  stays. It always exits 0, and it never blocks Claude. Everything it
   writes stays in `~/.config/herdr-kessel/`, never in the clone.
 - **The mod** (`mod/`) watches that folder. Its watcher keeps one toast window
   in the bottom right in step with what should show; the overlay is a dialog.
@@ -236,7 +252,7 @@ over it.
 ## Development
 
 ```sh
-npm test                           # node --test: the parser, the hook, history and undo, copy, the scenes' contrast, the updater
+npm test                           # node --test: the parser and waits, the hook, history and undo, copy, the scenes' contrast, the updater
 node scripts/make-scenes.mjs       # redraw mod/scenes/*.svg from code
 npm run typecheck                  # tsc over the mod, against Herdr's own .d.ts files
 npm run check                      # herdr-app check on the installed mod
@@ -266,7 +282,7 @@ scene's brightest 12 px patch (about a letter's size; a star is smaller), at
 4.5:1 or better. The patches are measured by `scripts/scene-peaks.swift`
 (macOS), and the test fails when a scene changes until it's measured again.
 
-The test fixtures are invented handoffs for a made-up app, laid out as real ones are: A and B, a heredoc commit, a 120-character command, a banner that isn't first, and no banner.
+The test fixtures are invented handoffs for a made-up app, laid out as real ones are: A and B, a heredoc commit, a 120-character command, a release with two waits, a banner that isn't first, and no banner.
 
 ## License
 

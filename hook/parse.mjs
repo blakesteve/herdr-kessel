@@ -8,12 +8,15 @@
 //   Messaged the architect: <line>     (A) or
 //   Message for the architect:         (B) then a fenced `text` block
 //   ```bash  one command per block, in order  ```
+//   ⏸ Wait: what to wait for         (optional) between two command blocks
 //   One line on what `git status --short` should print.
 
 /** The banner: heavy rules either side of "HANDOFF · <app>". */
 const BANNER = /^\s*━{2,}\s*HANDOFF\s*[·•]\s*(.+?)\s*━{2,}\s*$/;
 const SENT = /^\s*(?:\*\*)?Messaged the architect:(?:\*\*)?\s*(.*)$/;
 const MESSAGE = /^\s*(?:\*\*)?Message for the architect:(?:\*\*)?\s*$/;
+/** A wait between two command blocks: "⏸ Wait: CI green on the PR". */
+const WAIT = /^\s*(?:\*\*)?⏸\uFE0F?\s*Wait:(?:\*\*)?\s*(.*?)\s*$/;
 const OPEN = /^( *)(`{3,}|~{3,})(.*)$/;
 /** Fence tags that hold a command for the shell. */
 const SHELL = new Set(["bash", "sh", "shell", "zsh"]);
@@ -87,12 +90,14 @@ export function firstSentence(text) {
 
 /**
  * @typedef {{ kind: "sent", line: string } | { kind: "message", text: string }} Architect
+ * @typedef {{ after: number, text: string }} Wait a stop after command `after`, before the next
  * @typedef {{
  *   app: string,
  *   title: string,
  *   summary: string,
  *   architect: Architect | null,
  *   commands: string[],
+ *   waits: Wait[],
  *   after: string,
  * }} Handoff
  */
@@ -119,6 +124,10 @@ export function parseHandoff(md) {
   const commands = [];
   /** @type {string[]} */
   let after = [];
+  /** @type {Wait[]} */
+  const waits = [];
+  /** A wait line seen since the last command: it counts once a command follows it. @type {string[]} */
+  let pending = [];
   let summaryOpen = true;
   let wantMessage = false;
 
@@ -132,8 +141,13 @@ export function parseHandoff(md) {
       }
       if (SHELL.has(part.tag)) {
         const cmd = noTrailingNewline(part.text);
-        if (cmd.trim()) commands.push(cmd);
-        after = [];
+        // An empty block isn't a command: a wait before it still waits for the next.
+        if (cmd.trim()) {
+          if (pending.length && commands.length) waits.push({ after: commands.length - 1, text: pending.join(" ") });
+          commands.push(cmd);
+          pending = [];
+          after = [];
+        }
       }
       continue;
     }
@@ -149,6 +163,14 @@ export function parseHandoff(md) {
         summaryOpen = false;
         continue;
       }
+      const wait = WAIT.exec(line);
+      if (wait && commands.length) {
+        // A wait after the last command has nothing to hold back: it reads as prose.
+        const text = wait[1].replace(/\*\*\s*$/, "").trim();
+        if (text) pending.push(text);
+        after.push(line.replace(/^\s*(?:\*\*)?⏸\uFE0F?\s*/, ""));
+        continue;
+      }
       if (summaryOpen) summary.push(line);
       else if (commands.length) after.push(line);
     }
@@ -161,6 +183,7 @@ export function parseHandoff(md) {
     summary: text,
     architect,
     commands,
+    waits,
     after: paragraph(after),
   };
 }

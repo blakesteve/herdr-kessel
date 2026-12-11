@@ -7,7 +7,9 @@
 //   <at>-<terminal>.json: the newest HISTORY_MAX, none older than HISTORY_DAYS.
 // - UserPromptSubmit: someone sent the agent its next message, so its
 //   handoff is done with: remove the live file, and the toast goes. Its
-//   copy in history stays.
+//   copy in history stays. A prompt a tool typed for the agent, not a
+//   person (scruffyherdr's "[herdr-kit] ▶ Run" report when a Run card's
+//   command ends), isn't a reply: the handoff stays.
 // A turn that starts any other way (a background task finishing, a subagent)
 // leaves the handoff alone. Outside Herdr (no HC_TERMINAL_ID) it leaves at
 // once. It never blocks Claude: every path exits 0.
@@ -24,6 +26,16 @@ export const HISTORY_MAX = 50;
 export const HISTORY_DAYS = 30;
 /** The schema of the file this writes; the mod skips any other. */
 export const VERSION = 1;
+
+/** Prompts a tool types into the session, not replies from a person. */
+const NOT_REPLIES = ["[herdr-kit] ▶"]; // "▶ Run" and "▶️ Run" alike
+
+/** Whether a UserPromptSubmit's prompt is someone's reply to the agent.
+ * @param {unknown} prompt */
+export function isReply(prompt) {
+  const text = typeof prompt === "string" ? prompt.trimStart() : "";
+  return !NOT_REPLIES.some((p) => text.startsWith(p));
+}
 
 /**
  * The file name (without .json) for this session: its Herdr terminal, or null
@@ -158,7 +170,7 @@ function main() {
   const dir = join(homedir(), ".config", "herdr-kessel");
   const event = input?.hook_event_name;
   if (event === "UserPromptSubmit") {
-    rmSync(join(dir, `${terminal}.json`), { force: true });
+    if (isReply(input?.prompt)) rmSync(join(dir, `${terminal}.json`), { force: true });
     return;
   }
   if (event && event !== "Stop") return;

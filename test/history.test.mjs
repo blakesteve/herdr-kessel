@@ -67,6 +67,22 @@ test("the next prompt clears the toast's file, and history keeps the handoff", (
   }
 });
 
+test("a scruffyherdr Run report typed into the session isn't a reply: the handoff stays", () => {
+  const s = session();
+  try {
+    s.send(stop(fixture("b-message.md")));
+    s.send({ hook_event_name: "UserPromptSubmit", session_id: "s1", prompt: "[herdr-kit] ▶ Run 2/3 finished: exit 0 (git push)" });
+    assert.deepEqual(s.live(), ["t4.json"]);
+    s.send({ hook_event_name: "UserPromptSubmit", session_id: "s1", prompt: "[herdr-kit] ▶\uFE0F Run finished: exit 0" });
+    assert.deepEqual(s.live(), ["t4.json"]);
+    // A person's reply still clears it, even one that mentions the kit.
+    s.send({ hook_event_name: "UserPromptSubmit", session_id: "s1", prompt: "thanks, the [herdr-kit] ▶ Run went fine" });
+    assert.deepEqual(s.live(), []);
+  } finally {
+    s.done();
+  }
+});
+
 test("a message that isn't a handoff adds nothing to history", () => {
   const s = session();
   try {
