@@ -16,6 +16,8 @@
 // (the README says how). Without herdr-scruffy running, nothing here writes.
 // No herdr or gpui imports, so `node --test` runs it as it is.
 
+import { changeCount } from "./update.js";
+
 /** @typedef {import("./update.js").Check} Check */
 
 export const BUTTONS_KEY = "kit.addon.buttons";
@@ -43,8 +45,8 @@ const plural = (/** @type {number} */ n, /** @type {string} */ one) => `${n} ${o
 export function stripButton(check, card) {
   if (!card || check?.kind !== "ready") return null;
   return {
-    id: BUTTON_ID, glyph: "⬆", label: "kessel", short: "⬆ kessel", alert: `+${check.behind}`,
-    tip: `A kessel update is waiting: ${plural(check.behind, "change")} on main. Click to see what's new.`,
+    id: BUTTON_ID, glyph: "⬆", label: "kessel", short: "⬆ kessel", alert: `+${changeCount(check)}`,
+    tip: `A kessel update is waiting: ${plural(changeCount(check), "change")} on main. Click to see what's new.`,
   };
 }
 

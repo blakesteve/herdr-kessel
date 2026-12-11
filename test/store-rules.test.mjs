@@ -114,7 +114,7 @@ test("install failures say what happened, and whether the clone changed", () => 
 
 test("updateDialogSize: one size in every state, so the dialog never jumps or reopens", () => {
   assert.deepEqual(updateDialogSize(), { width: UPDATE.width, height: UPDATE.height });
-  // The header grows while the install runs, with room left for its three steps, the slider and the buttons.
+  // The header grows while the install runs, with room left for its three steps and the buttons.
   const steps = 18 + 2 * UPDATE.step + UPDATE.dot + 11;
   for (const kind of ["installing", "done"]) assert.ok(UPDATE.height >= heroHeight(kind) + steps + UPDATE.buttons + 2 * UPDATE.pad + 14, kind);
 });

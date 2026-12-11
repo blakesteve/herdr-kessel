@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   CHECK_EVERY_MS, FETCH_TIMEOUT_MS, LOCKED, OUTPUT_MAX, RETRY_EVERY_MS, cardWords, change, check, checkLocal, dialogWords, due, install,
-  installSteps, needsRestart, outputOf, stoppedAt, tilde,
+  changeCount, changesFromLog, installSteps, landedLead, needsRestart, outputOf, stoppedAt, tilde,
 } from "../mod/update.js";
 
 const A = "a".repeat(40);
@@ -14,6 +14,11 @@ const C = "c".repeat(40);
  * logged. `fetch` is "ok", "fail" (exits 128), "hang" (rejects as a killed
  * run would) or "gone" (git not there at all).
  */
+/** One subject a line as git log --first-parent --format=LOG_FORMAT writes them: single-parent commits, newest first. @param {string} subjects */
+function asLog(subjects) {
+  return subjects.split("\n").filter(Boolean).map((sub, i) => `${String(i).padStart(40, "c")}\x1f${String(i + 1).padStart(40, "c")}\x1f${sub}\x1f\x1e\n`).join("");
+}
+
 function fakeGit(state = {}) {
   const s = {
     root: "/home/u/herdr-kessel", fetch: "ok", ahead: 0, behind: 2, branch: "main", status: "",
@@ -40,7 +45,8 @@ function fakeGit(state = {}) {
     if (cmd === "status") return s.statusFails ? Promise.reject(new Error("timed out")) : ok(s.status);
     if (cmd === "rev-parse" && args[1] === "HEAD") return ok(`${s.head}\n`);
     if (cmd === "rev-parse") return ok(`${s.origin}\n`);
-    if (cmd === "log") return ok(s.log);
+    // git log --first-parent --format=LOG_FORMAT; a test's log is one subject a line, or records as git writes them.
+    if (cmd === "log") return ok(s.log.includes("\x1e") ? s.log : asLog(s.log));
     if (cmd === "diff") return ok(s.diff);
     if (cmd === "merge") {
       if (s.merge !== "ok") return Promise.resolve({ code: 128, stdout: "", stderr: "fatal: Not possible to fast-forward, aborting.\n" });
@@ -109,7 +115,9 @@ test("commits of its own: no fast-forward possible, so it refuses", async () => 
 
 test("a refusal still shows the card: an update is waiting, and the dialog says why it can't go", async () => {
   const c = await check(fakeGit({ branch: "x" }).git);
-  assert.match(cardWords(c).line, /^Update · 2 changes$/);
+  // A refusal counts commits: it never reads the log, so it can't count the changes in them.
+  assert.match(cardWords(c).line, /^Update · 2 commits$/);
+  assert.match(dialogWords({ check: c }).lines[0], /waiting \(2 commits on main\)/);
 });
 
 test("offline: a fetch that fails is offline, and shows no card", async () => {
@@ -368,7 +376,7 @@ test("dialogWords: a failure says what failed, shows git's words, and offers Try
 });
 
 test("dialogWords: what's new, one line a commit, the PR split off, and how many more", async () => {
-  const log = Array.from({ length: 8 }, (_, i) => `feat: shipment ${i + 1} (#${40 + i})`).join("\n");
+  const log = Array.from({ length: 11 }, (_, i) => `feat: shipment ${i + 1} (#${40 + i})`).join("\n");
   const c = await check(fakeGit({ behind: 11, log }).git);
   const w = dialogWords({ check: c });
   assert.equal(w.changes.length, 8);
@@ -391,4 +399,59 @@ test("dialogWords: every state has a title, a foot line and a main button", asyn
     assert.equal(typeof w.foot, "string");
   }
   assert.equal(dialogWords({ check: { kind: "none" } }).foot, "");
+});
+
+// What's new: the real changes, never the merges ---------------------------
+
+/** One record as git log --first-parent --format=LOG_FORMAT writes it. */
+const rec = (subject, body = "", parents = 1) => `${"a".repeat(40)}\x1f${Array.from({ length: parents }, () => "b".repeat(40)).join(" ")}\x1f${subject}\x1f${body}\x1e\n`;
+
+test("changesFromLog: a merged PR shows its title and number, a squash its subject, and no merge line ever shows", () => {
+  const log = [
+    rec("Merge pull request #10 from blakesteve/bb/update-landed-freeze", "fix: open the update dialog at its own size\n\nLonger words.\n", 2),
+    rec("feat(kessel): a faster toast (#9)"),
+    rec("Merge branch 'main' into bb/side", "", 2),
+    rec("Merge pull request #8 from someone/branch", "", 2),
+    rec("Merge remote-tracking branch 'origin/main'", "", 2),
+    rec("chore: a direct commit"),
+  ].join("");
+  const { changes, total } = changesFromLog(log);
+  assert.deepEqual(changes, [
+    { text: "fix: open the update dialog at its own size", pr: "#10" },
+    { text: "feat(kessel): a faster toast", pr: "#9" },
+    { text: "chore: a direct commit", pr: null },
+  ]);
+  // A merge with no title of its own (#8 here) and branch merges are left out of the count too.
+  assert.equal(total, 3);
+  assert.deepEqual(changesFromLog(""), { changes: [], total: 0 });
+  // Many: the newest CHANGES_SHOWN, and how many in all.
+  const many = changesFromLog(Array.from({ length: 12 }, (_, i) => rec(`feat: n${i}`)).join(""));
+  assert.deepEqual([many.changes.length, many.total], [8, 12]);
+});
+
+test("check: What's new walks origin/main's own history, so a merged PR's inner commits don't show again", async () => {
+  const log = rec("Merge pull request #10 from blakesteve/bb/x", "fix: the real title\n", 2);
+  const f = fakeGit({ behind: 3, log });
+  const c = await check(f.git);
+  assert.ok(f.calls.find((x) => x.args[0] === "log").args.includes("--first-parent"));
+  assert.deepEqual([c.changes, c.total], [[{ text: "fix: the real title", pr: "#10" }], 1]);
+  // Three commits, one change: the words count the change.
+  const w = dialogWords({ check: c });
+  assert.deepEqual([w.lead, w.more], ["1 change on main", 0]);
+  assert.equal(cardWords(c).line, "Update · 1 change");
+});
+
+test("changeCount: the real changes, or the commit count from a check an older kessel cached", () => {
+  assert.equal(changeCount({ behind: 5, total: 2 }), 2);
+  assert.equal(changeCount({ behind: 5 }), 5);
+  assert.equal(changeCount({ behind: 3, total: 0 }), 3, "a merge-only update counts its commits, never 0");
+});
+
+test("landedLead: the run made, its time when the dialog watched it, and the commit", () => {
+  assert.equal(landedLead("d08e2041234", null), "Run made. You're on d08e204.");
+  assert.equal(landedLead("d08e2041234", 2340), "Run made in 2.3 s, under twelve parsecs. You're on d08e204.");
+  assert.equal(landedLead("d08e2041234", Number.NaN), "Run made. You're on d08e204.");
+  assert.equal(landedLead("d08e2041234", -1), "Run made. You're on d08e204.");
+  assert.equal(dialogWords({ check: null, installed: { kind: "done", from: "a", target: "d08e2041234", restart: true }, took: 1500 }).lead,
+    "Run made in 1.5 s, under twelve parsecs. You're on d08e204.");
 });

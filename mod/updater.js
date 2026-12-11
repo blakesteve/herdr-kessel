@@ -26,6 +26,15 @@ const git = async (args, timeout) => {
   return { code: r.code, stdout: r.stdout, stderr: r.stderr };
 };
 
+/**
+ * The clone's HEAD and its fetched origin/main, as one string, or null when
+ * git can't say: a pull or a branch switch by hand changes it. Local, quick.
+ */
+export async function heads() {
+  const r = await git(["rev-parse", "HEAD", "refs/remotes/origin/main"], 3000).catch(() => null);
+  return r && r.code === 0 ? r.stdout.trim().split(/\s+/).join(" ") : null;
+}
+
 /** Whether update checks are on (the default). */
 export function checksOn() {
   return checksOnFrom(shared(KEYS.off));

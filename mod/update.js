@@ -29,7 +29,7 @@ export const BRANCH = "main";
  *   { kind: "offline" } |
  *   { kind: "current" } |
  *   { kind: "refused", reason: "changes" | "branch" | "ahead", branch: string, ahead: number, behind: number } |
- *   { kind: "ready", from: string, target: string, behind: number, changes: Change[], restart: boolean }
+ *   { kind: "ready", from: string, target: string, behind: number, changes: Change[], restart: boolean, total?: number }
  * ) & { root?: string }} Check
  */
 
@@ -125,10 +125,49 @@ export async function standing(git) {
   const from = (await ask(git, ["rev-parse", "HEAD"]))?.trim() ?? "";
   const target = (await ask(git, ["rev-parse", `origin/${BRANCH}`]))?.trim() ?? "";
   if (!/^[0-9a-f]{40}$/.test(from) || !/^[0-9a-f]{40}$/.test(target)) return { kind: "offline" };
-  const log = (await ask(git, ["log", "--format=%s", `-n${CHANGES_SHOWN}`, `${from}..${target}`])) ?? "";
-  const changes = log.split("\n").map((s) => s.trim()).filter(Boolean).map(change);
+  // origin/main's own history only (--first-parent): a merged PR is its merge, not its inner commits too.
+  const log = (await ask(git, ["log", "--first-parent", `--format=${LOG_FORMAT}`, `${from}..${target}`])) ?? "";
+  const { changes, total } = changesFromLog(log);
   const files = (await ask(git, ["diff", "--name-only", "--no-renames", from, target])) ?? "mod/";
-  return { kind: "ready", from, target, behind, changes, restart: needsRestart(files) };
+  return { kind: "ready", from, target, behind, changes, total, restart: needsRestart(files) };
+}
+
+/** git log's format for changesFromLog: hash, parents, subject, body, each record ended by RS (0x1e), fields by US (0x1f). */
+export const LOG_FORMAT = "%H%x1f%P%x1f%s%x1f%b%x1e";
+
+/**
+ * What's new, from `git log --first-parent --format=LOG_FORMAT`: one line a
+ * change, newest first, at most CHANGES_SHOWN, and how many there are.
+ * - A squash commit: its subject, its trailing " (#12)" as the PR.
+ * - A PR's merge commit: the PR's title, which GitHub writes as the first
+ *   line of its body, with the number from "Merge pull request #12 from ...".
+ * - Any other merge ("Merge branch ...", a merge with no title): left out.
+ * @param {string} log
+ * @returns {{ changes: Change[], total: number }}
+ */
+export function changesFromLog(log) {
+  /** @type {Change[]} */
+  const all = [];
+  for (const record of log.split("\x1e")) {
+    const [hash, parents, subject, body] = record.replace(/^\n+/, "").split("\x1f");
+    if (!hash || subject == null) continue;
+    const merge = (parents ?? "").trim().split(/\s+/).filter(Boolean).length > 1;
+    const pr = /^Merge pull request (#\d+) from \S+/.exec(subject.trim());
+    if (pr) {
+      const title = (body ?? "").split("\n").map((l) => l.trim()).find(Boolean);
+      if (title) all.push({ ...change(title), pr: pr[1] });
+      continue;
+    }
+    if (merge || /^Merge (branch|remote-tracking branch|pull request) /.test(subject.trim())) continue;
+    if (subject.trim()) all.push(change(subject.trim()));
+  }
+  return { changes: all.slice(0, CHANGES_SHOWN), total: all.length };
+}
+
+/** How many changes an update brings: its own count, or the commit count from a check an older kessel cached. @param {{ behind: number, total?: number }} c */
+export function changeCount(c) {
+  // A merge-only update has no change of its own to list: count its commits rather than say 0.
+  return typeof c.total === "number" && c.total > 0 ? c.total : c.behind;
 }
 
 /**
@@ -217,7 +256,7 @@ export function cardWords(c) {
   if (!c || (c.kind !== "ready" && c.kind !== "refused")) return null;
   return {
     title: "New shipment at the spaceport",
-    line: `Update · ${plural(c.behind, "change")}`,
+    line: `Update · ${c.kind === "ready" ? plural(changeCount(c), "change") : plural(c.behind, "commit")}`,
   };
 }
 
@@ -270,12 +309,24 @@ export function installSteps({ step, ended, restart = false, behind = null, wher
 }
 
 /**
+ * The landing's line: the run, the commit it's on, and with its time a nod
+ * to the record (the Kessel Run, in under twelve parsecs).
+ * @param {string} target @param {number | null} took ms
+ */
+export function landedLead(target, took) {
+  const on = `You're on ${short(target)}.`;
+  if (took == null || !Number.isFinite(took) || took < 0) return `Run made. ${on}`;
+  return `Run made in ${(took / 1000).toFixed(1)} s, under twelve parsecs. ${on}`;
+}
+
+/**
  * Everything the update dialog says. The last button is the main one, the
  * one Enter takes. `installing` is the step under way, or null for none.
- * @param {{ check: Check | null, installing?: Step | null, installed?: Installed | null, home?: string }} s
+ * `took` is how long the run took, in ms, when this dialog watched it.
+ * @param {{ check: Check | null, installing?: Step | null, installed?: Installed | null, home?: string, took?: number | null }} s
  * @returns {DialogWords}
  */
-export function dialogWords({ check: c, installing = null, installed = null, home = "" }) {
+export function dialogWords({ check: c, installing = null, installed = null, home = "", took = null }) {
   const where = c?.root ? tilde(c.root, home) : "your kessel clone";
   const ready = c?.kind === "ready" ? c : null;
   const base = {
@@ -285,15 +336,15 @@ export function dialogWords({ check: c, installing = null, installed = null, hom
   if (installing) {
     return {
       ...base, kind: "installing", title: "Making the run", from: short(ready?.from), to: short(ready?.target),
-      steps: installSteps({ step: installing, ended: null, behind: ready?.behind ?? null, where, target: ready?.target }),
+      steps: installSteps({ step: installing, ended: null, behind: ready ? changeCount(ready) : null, where, target: ready?.target }),
       foot: "It keeps going if you close this", buttons: [{ id: "close", label: "Hide" }],
     };
   }
   if (installed?.kind === "done") {
     return {
       ...base, kind: "done", title: "Landed", from: short(installed.from), to: short(installed.target),
-      lead: `Run made. You're on ${short(installed.target)}.`,
-      steps: installSteps({ step: null, ended: "done", restart: installed.restart, behind: ready?.behind ?? null, where, target: installed.target }),
+      lead: landedLead(installed.target, took),
+      steps: installSteps({ step: null, ended: "done", restart: installed.restart, behind: ready ? changeCount(ready) : null, where, target: installed.target }),
       buttons: installed.restart ? [{ id: "close", label: "Later" }, { id: "restart", label: "Restart Herdr" }] : [{ id: "close", label: "Done" }],
     };
   }
@@ -304,7 +355,7 @@ export function dialogWords({ check: c, installing = null, installed = null, hom
         `The update stopped: ${installed.reason}`,
         installed.unchanged ? `Nothing in ${where} changed.` : `Run git status in ${where} to see where it stands.`,
       ],
-      steps: installed.step ? installSteps({ step: installed.step, ended: "failed", behind: ready?.behind ?? null, where, target: ready?.target }) : [],
+      steps: installed.step ? installSteps({ step: installed.step, ended: "failed", behind: ready ? changeCount(ready) : null, where, target: ready?.target }) : [],
       output: installed.output ?? "",
       buttons: [{ id: "close", label: "Close" }, { id: "again", label: "Try again" }],
     };
@@ -331,15 +382,15 @@ export function dialogWords({ check: c, installing = null, installed = null, hom
           : `${where} has ${plural(c.ahead, "commit")} that ${BRANCH} doesn't. Push or drop them, then check again.`;
       return {
         ...base, kind: "refused", title: "Grounded",
-        lines: [`A kessel update is waiting (${plural(c.behind, "change")}), but it won't touch your clone: ${why}`],
+        lines: [`A kessel update is waiting (${plural(c.behind, "commit")} on ${BRANCH}), but it won't touch your clone: ${why}`],
         buttons: [{ id: "close", label: "Close" }, { id: "check", label: "Check again" }],
       };
     }
     case "ready":
       return {
         ...base, kind: "ready", title: "A faster run is ready", from: short(c.from), to: short(c.target),
-        lead: `${plural(c.behind, "change")} on ${BRANCH}`,
-        changes: c.changes, more: Math.max(0, c.behind - c.changes.length),
+        lead: `${plural(changeCount(c), "change")} on ${BRANCH}`,
+        changes: c.changes, more: Math.max(0, changeCount(c) - c.changes.length),
         lines: [
           `Installing fast-forwards ${where} to ${short(c.target)} and changes nothing else. If an update needs a setting changed, its notes say so.`,
           c.restart
