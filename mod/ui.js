@@ -5,13 +5,16 @@
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import {
-  GLASS, OVERLAY, SCENE_PX, TOAST, copyAllPlan, doneCount, firstLine, initial, messageHeight, plain, sceneFor, toastSlot, waitsOf,
+  GLASS, OVERLAY, SCENE_PX, TOAST, VEIL_TOP, copyAllPlan, heroVeil, doneCount, firstLine, initial, messageHeight, plain, sceneFor, toastSlot, waitsOf,
 } from "./data.js";
 import {
   compactWords, copyAllHint, headerButtons, noteView, pagerState, rowState, subline, toastNote, waitNote, waitState,
 } from "./view.js";
 import { alpha, tileFor } from "./look.js";
-import { UPDATE, isMainButton } from "./update.js";
+import { UPDATE, heroHeight, isMainButton } from "./update.js";
+
+/** @typedef {import("./update.js").DialogWords} DialogWords */
+/** @typedef {import("./update.js").StepView} StepView */
 
 /** @typedef {import("./data.js").Handoff} Handoff */
 /** @typedef {import("./data.js").Progress} Progress */
@@ -171,13 +174,6 @@ function updateCard(w, p, on) {
  */
 export function updateDialog(w, p, f, onButton) {
   const U = UPDATE;
-  const changes = v_flex().gap(0)
-    .child(div().h(U.label).mb(U.labelGap).text_size(11).font_weight(600).text_color(p.muted).child("WHAT'S IN THE SHIPMENT"))
-    .children(w.changes.map((c) => h_flex().h(U.change).items_center().gap(8)
-      .child(div().flex_none().text_color(p.accent).text_size(12).child("·"))
-      .child(div().flex_1().min_w(0).truncate().font_family(f.mono).text_size(12).text_color(p.soft).child(c.text))
-      .when(Boolean(c.pr), (el) => el.child(div().flex_none().text_size(11.5).text_color(p.dim).child(c.pr)))))
-    .when(w.more > 0, (el) => el.child(div().h(U.change).text_size(12).text_color(p.dim).child(`and ${w.more} more`)));
   const buttons = w.buttons.map((b, i) => {
     const main = isMainButton(w.buttons, i);
     return button(`update-${b.id}`, div().flex_none().h(U.buttons).px(18).rounded(12).flex().items_center()
@@ -186,17 +182,151 @@ export function updateDialog(w, p, f, onButton) {
       .when(!main, (el) => el.border(1).border_color("#ffffff1a").text_color(p.soft).hover((st) => st.bg(p.hover)))
       .child(b.label), (_e, cx) => onButton(b.id, cx));
   });
-  return v_flex().id("kessel-update").size_full().rounded(22).border(1).border_color(p.edge).bg(p.cardSolid)
-    .font_family(f.ui).text_color(p.ink).p(U.pad).gap(U.gap)
-    .child(h_flex().h(U.title).flex_none().items_center().gap(10)
-      .child(div().flex_none().size(28).rounded(9).bg(p.chip).flex().items_center().justify_center()
-        .text_size(14).font_weight(700).text_color("#ffffff").child("↑"))
-      .child(div().flex_1().text_size(18).font_weight(600).child(w.title))
-      .when(w.busy, (el) => el.child(div().flex_none().text_size(13).text_color(p.accentInk).frames(["◐", "◓", "◑", "◒"], 120))))
-    .child(v_flex().flex_none().w_full().gap(U.lineGap).children(w.lines.map((l) => div().w_full().text_size(13.5).text_color(p.soft).child(l))))
-    .when(w.changes.length > 0, (el) => el.child(changes))
-    .child(div().flex_1())
-    .child(h_flex().flex_none().justify_end().gap(10).children(buttons));
+  const body = v_flex().id("update-body").flex_1().min_h(0).w_full().px(U.pad).pt(18).pb(4).gap(16).overflow_y_scrollbar()
+    .when(w.lines.length > 0, (el) => el.child(v_flex().flex_none().w_full().gap(6)
+      .children(w.lines.map((l) => div().w_full().text_size(13.5).text_color(p.soft).child(l)))))
+    .when(w.steps.length > 0, (el) => el.child(v_flex().flex_none().w_full()
+      .children(w.steps.map((st, i) => stepRow(st, i, i === w.steps.length - 1, p)))))
+    .when(w.output !== "", (el) => el.child(v_flex().flex_none().w_full().gap(8)
+      .child(heading("WHAT GIT SAID", p))
+      .child(div().id("update-output").w_full().max_h(112).overflow_y_scrollbar().rounded(10).bg(p.well).border(1).border_color(p.wellEdge)
+        .p(10).font_family(f.mono).text_size(11.5).text_color(p.soft).child(w.output))))
+    .when(w.changes.length > 0, (el) => el.child(v_flex().flex_none().w_full()
+      .child(div().mb(4).child(heading("WHAT'S IN THE SHIPMENT", p)))
+      .children(w.changes.map((c, i) => h_flex().h(30).flex_none().items_center().gap(10)
+        .when(i < w.changes.length - 1 || w.more > 0, (r) => r.border_b(1).border_color(p.rowEdge))
+        .child(div().flex_none().text_color(p.accentInk).text_size(12).child("•"))
+        .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(p.ink).child(c.text))
+        .when(Boolean(c.pr), (r) => r.child(div().flex_none().text_size(12).text_color(p.muted).child(c.pr)))))
+      .when(w.more > 0, (r) => r.child(div().h(30).flex().items_center().text_size(12.5).text_color(p.muted).child(`and ${w.more} more`)))));
+  return v_flex().id("kessel-update").size_full().rounded(22).border(1).border_color(p.edge).bg(p.cardSolid).overflow_hidden()
+    .font_family(f.ui).text_color(p.ink)
+    .child(updateHero(w, p, f))
+    .child(body)
+    .child(h_flex().flex_none().w_full().px(U.pad).pt(14).pb(U.pad).gap(10).items_center()
+      .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(p.muted).child(w.foot))
+      .children(buttons));
+}
+
+/** A small heading in the dialog's body. @param {string} text @param {Palette} p */
+function heading(text, p) {
+  return div().text_size(11).font_weight(600).text_color(p.muted).child(text);
+}
+
+/** The scene the update dialog's header shows. */
+export const UPDATE_SCENE = "maw";
+
+/** The update dialog header's scene, drawn this big so the maw (its ring and black hole, at about 65%, 42% of it) fills the header. */
+const HERO_SCENE_PX = 680;
+const MAW = { x: 0.65, y: 0.42 };
+/** The ramp from the glass under the header's text up to the clear scene, in px. */
+const VEIL_RAMP = 36;
+/** The header's ease between heights, and the scene's with it. */
+export const HERO_EASE = /** @type {const} */ ({ duration: 280, easing: "ease-out" });
+/** The veil lifting as the run lands: slower, so it reads as a moment. */
+export const LANDED_EASE = /** @type {const} */ ({ duration: 700, easing: "ease-out" });
+
+/**
+ * The update dialog's header: the maw, one of kessel's scenes, under a thin
+ * veil, with the title and the versions over its lower edge, `from → to`.
+ * Its height follows the state (update.js heroHeight), easing between them,
+ * and the scene moves with it so the maw stays above the text. The veil
+ * under the text is a card's full glass or more, laid from the bottom edge
+ * so it follows the header as it grows; the text reads as well as on a card.
+ * When the run lands, the thin veil lifts and the scene brightens.
+ * @param {DialogWords} w @param {Palette} p @param {Fonts} f
+ */
+function updateHero(w, p, f) {
+  const U = UPDATE;
+  const h = heroHeight(w.kind);
+  // The maw sits at a third of the clear room above the text's veil, and right of center, clear of the versions.
+  const mawY = Math.max(56, Math.round((h - U.heroText - VEIL_RAMP) / 2) + 8);
+  const scene = div().id("update-hero-scene").absolute()
+    .left(Math.round(U.width * 0.78 - HERO_SCENE_PX * MAW.x)).top(mawY - Math.round(HERO_SCENE_PX * MAW.y))
+    .child(image(`mods/kessel/scenes/${UPDATE_SCENE}.svg`).w(HERO_SCENE_PX).h(HERO_SCENE_PX));
+  const lift = div().id("update-hero-veil").absolute().inset_0().bg(alpha(p.cardSolid, VEIL_TOP)).opacity(w.kind === "done" ? 0.15 : 1);
+  return grow(div().id("update-hero").relative().flex_none().w_full().h(h).overflow_hidden(), "height", HERO_EASE)
+    .child(grow(scene, "top", HERO_EASE))
+    .child(grow(lift, "opacity", LANDED_EASE))
+    .children(heroVeil(U.heroText, VEIL_RAMP).map((b) => div().absolute().left(0).right(0).bottom(b.bottom).h(b.h).bg(alpha(p.cardSolid, b.alpha))))
+    .child(heroText(w, p, f));
+}
+
+/** `el` easing `prop` by `ease`, unless motion is off. @template {import("gpui-kit").Element} E @param {E} el @param {"opacity" | "height" | "top" | "left"} prop @param {{ duration: number, easing: "ease-out", delay?: number }} ease @returns {E} */
+function grow(el, prop, ease) {
+  return MOTION.on ? el.transition(prop, ease) : el;
+}
+
+/** The header's words: the title, then the versions and what's waiting, or the title alone. @param {DialogWords} w @param {Palette} p @param {Fonts} f */
+function heroText(w, p, f) {
+  const U = UPDATE;
+  const text = v_flex().absolute().left(U.pad).right(U.pad).bottom(12).max_h(U.heroText - 12).gap(2);
+  if (!w.to) return text.child(div().text_size(22).font_weight(600).child(w.title));
+  return text
+    .child(div().text_size(13).font_weight(500).text_color(p.soft).child(w.title))
+    .child(h_flex().w_full().items_center().gap(12).font_family(f.mono)
+      .when(Boolean(w.from), (r) => r
+        .child(div().flex_none().text_size(24).text_color(p.muted).child(w.from))
+        .child(div().flex_none().text_size(20).text_color(p.muted).child("→")))
+      .child(div().flex_none().text_size(24).font_weight(700).text_color(p.ink).child(w.to)))
+    .when(Boolean(w.lead), (el) => el.child(div().text_size(12.5).text_color(p.muted).child(w.lead)));
+}
+
+/** A step's ease into its next state: quick, ease-out. */
+export const STEP_EASE = /** @type {const} */ ({ duration: 180, easing: "ease-out" });
+
+/** The last step's ✓ as the run lands: a beat after the step before it, and slower. */
+export const LAST_EASE = /** @type {const} */ ({ duration: 360, delay: 160, easing: "ease-out" });
+
+/** `el` easing `prop` to new values, unless motion is off. @template {import("gpui-kit").Element} E @param {E} el @param {"opacity" | "height"} prop @returns {E} */
+function eased(el, prop) {
+  return grow(el, prop, STEP_EASE);
+}
+
+/** The sliding bar under the step under way: it says "working", not how far. Off with reduced motion, where the ring's glyph says it. @param {number} i @param {Palette} p */
+function slider(i, p) {
+  const W = 148;
+  const seg = 44;
+  return div().id(`update-step-bar-${i}`).relative().mt(8).w(W).h(3).rounded(2).bg(p.track).overflow_hidden()
+    .child(div().id(`update-step-seg-${i}`).absolute().top(0).left(0).w(seg).h(3).rounded(2).bg(p.accent)
+      .loop("left", { from: 0, to: W - seg, period: 1400, easing: "ease-in-out" }));
+}
+
+/**
+ * One install step: its circle, joined to the next by a line that fills as
+ * the step is done, and its words. The circle's glyph carries the state
+ * (✓, a spinner, ↻, !, or empty for one still to come), so color never
+ * stands alone. Ids keep each piece the same element from one render to the
+ * next, so the fill and the ✓ ease in rather than jump.
+ * @param {StepView} st @param {number} i @param {boolean} last @param {Palette} p
+ */
+function stepRow(st, i, last, p) {
+  const U = UPDATE;
+  // The step under way is taller by its sliding bar, and its joining line with it.
+  const slides = st.mark === "now" && MOTION.on;
+  const rowH = U.step + (slides ? 10 : 0);
+  const line = rowH - U.dot;
+  const ring = st.mark === "now" || st.mark === "restart" ? p.accent : st.mark === "stop" ? p.warm : p.wellEdge;
+  const dot = div().relative().flex_none().size(U.dot).rounded_full().border(st.mark === "done" ? 0 : 1.5).border_color(ring)
+    .flex().items_center().justify_center().text_size(13).font_weight(700)
+    .child(grow(div().id(`update-step-disc-${i}`).absolute().inset_0().rounded_full().bg(p.goodFill)
+      .flex().items_center().justify_center().text_color(p.goodMark).opacity(st.mark === "done" ? 1 : 0).child("✓"), "opacity", last ? LAST_EASE : STEP_EASE))
+    .when(st.mark === "now", (el) => el.child(MOTION.on
+      ? div().text_color(p.accentInk).frames(["◐", "◓", "◑", "◒"], 140)
+      : div().text_color(p.accentInk).child("◐")))
+    .when(st.mark === "restart", (el) => el.child(div().text_color(p.accentInk).child("↻")))
+    .when(st.mark === "stop", (el) => el.child(div().text_color(p.warm).child("!")));
+  const todo = st.mark === "todo";
+  return h_flex().id(`update-step-${i}`).relative().flex_none().w_full().min_h(last ? U.dot : rowH).items_start().gap(14)
+    .when(!last, (el) => el
+      .child(div().absolute().left((U.dot - 2) / 2).top(U.dot).w(2).h(line).bg(p.track))
+      .child(eased(div().id(`update-step-line-${i}`).absolute().left((U.dot - 2) / 2).top(U.dot).w(2)
+        .h(st.mark === "done" ? line : 0).bg(p.goodSolid), "height")))
+    .child(dot)
+    .child(v_flex().flex_1().min_w(0).pt(3)
+      .child(div().text_size(14.5).font_weight(todo ? 500 : 600).text_color(todo ? p.muted : st.mark === "stop" ? p.warm : p.ink).child(st.label))
+      .when(Boolean(st.note), (el) => el.child(div().text_size(12.5).text_color(p.muted).child(st.note)))
+      .when(slides, (el) => el.child(slider(i, p))));
 }
 
 /** An older handoff, behind the front one: one line, click to open, × to dismiss.

@@ -5,8 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { OVERLAY, TOAST, overlayHeight, progressOf, toastFrame, toastHeight } from "../mod/data.js";
 import {
-  EMPTY_HEIGHT, afterInstallEnded, barWidthFor, dialogSize, folderChange, historyNatural, isLive, motionOn, needsReopen, overlayCommand,
-  overlayKey, overlayNatural, pageTo, paletteAction, pickShown, progressWithRuns, toastList, toastPlan, updateButtonAction, updateOpening,
+  EMPTY_HEIGHT, afterInstallEnded, barWidthFor, dialogSize, folderChange, historyNatural, isLive, motionOn, overlayCommand,
+  followStep, overlayKey, overlayNatural, pageTo, paletteAction, pickShown, progressWithRuns, roleOf, toastList, toastPlan, updateButtonAction, updateOpening,
   zoomOf,
 } from "../mod/plan.js";
 
@@ -204,10 +204,22 @@ test("update dialog buttons: install only when ready and none is running; close 
   assert.equal(updateButtonAction("bogus", s), null);
 });
 
-test("update dialog: reopens only when its height is off by more than 12 px", () => {
-  assert.equal(needsReopen(300, 312), false);
-  assert.equal(needsReopen(300, 313), true);
-  assert.equal(needsReopen(313, 300), true);
+test("update dialog: Try again checks afresh, but never over an install under way", () => {
+  const s = { installed: true, check: { kind: "ready" }, installing: false, running: false };
+  assert.deepEqual(updateButtonAction("again", s), { kind: "again" });
+  assert.deepEqual(updateButtonAction("again", { ...s, check: { kind: "offline" } }), { kind: "again" });
+  assert.equal(updateButtonAction("again", { ...s, installing: true }), null);
+  assert.equal(updateButtonAction("again", { ...s, running: true }), null);
+});
+
+test("roleOf: a named role; the launcher is an overlay without one; a layout block does nothing", () => {
+  assert.equal(roleOf({ role: "watch" }), "watch");
+  assert.equal(roleOf({ role: "update", overlay: "o1" }), "update");
+  assert.equal(roleOf({ overlay: "o1" }), "launch");
+  // herdr-scruffy's add-on block: no overlay and no role, so not a launcher that would open the overlay.
+  assert.equal(roleOf({}), "block");
+  assert.equal(roleOf(null), "block");
+  assert.equal(roleOf(undefined), "block");
 });
 
 test("toast frame: what toastFrame gives for its height, the window and the zoom", () => {
@@ -215,4 +227,13 @@ test("toast frame: what toastFrame gives for its height, the window and the zoom
   assert.deepEqual(plan({ visible }).open.frame, toastFrame(vp, toastHeight(visible), 1));
   assert.deepEqual(plan({ visible, z: 1.5 }).open.frame, toastFrame(vp, toastHeight(visible), 1.5));
   assert.equal(plan({ visible }).open.frame.width, TOAST.width);
+});
+
+test("followStep: a dialog follows an install until it ends, even one slow to take its lock", () => {
+  assert.equal(followStep({ running: true, seen: false, returned: false }), "running");
+  // Started, but its record isn't written yet: keep looking.
+  assert.equal(followStep({ running: false, seen: false, returned: false }), "waiting");
+  assert.equal(followStep({ running: false, seen: true, returned: false }), "ended");
+  // It never started (a held lock): it returned without a record.
+  assert.equal(followStep({ running: false, seen: false, returned: true }), "ended");
 });

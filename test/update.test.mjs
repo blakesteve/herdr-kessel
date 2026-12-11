@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  CHECK_EVERY_MS, FETCH_TIMEOUT_MS, RETRY_EVERY_MS, cardWords, change, check, checkLocal, dialogWords, due, install, needsRestart, tilde,
+  CHECK_EVERY_MS, FETCH_TIMEOUT_MS, LOCKED, OUTPUT_MAX, RETRY_EVERY_MS, cardWords, change, check, checkLocal, dialogWords, due, install,
+  installSteps, needsRestart, outputOf, stoppedAt, tilde,
 } from "../mod/update.js";
 
 const A = "a".repeat(40);
@@ -31,7 +32,7 @@ function fakeGit(state = {}) {
     if (cmd === "cat-file") return s.hook ? ok("") : Promise.resolve({ code: 128, stdout: "" });
     if (cmd === "fetch") {
       if (s.fetch === "hang") return Promise.reject(new Error("timed out"));
-      if (s.fetch === "fail") return Promise.resolve({ code: 128, stdout: "" });
+      if (s.fetch === "fail") return Promise.resolve({ code: 128, stdout: "", stderr: "fatal: unable to access the remote\n" });
       return ok("");
     }
     if (cmd === "rev-list") return ok(`${s.ahead}\t${s.behind}\n`);
@@ -42,7 +43,7 @@ function fakeGit(state = {}) {
     if (cmd === "log") return ok(s.log);
     if (cmd === "diff") return ok(s.diff);
     if (cmd === "merge") {
-      if (s.merge !== "ok") return Promise.resolve({ code: 128, stdout: "" });
+      if (s.merge !== "ok") return Promise.resolve({ code: 128, stdout: "", stderr: "fatal: Not possible to fast-forward, aborting.\n" });
       s.head = args.at(-1);
       return ok("");
     }
@@ -235,10 +236,14 @@ test("words: plain about what is waiting and what installing does", async () => 
   assert.deepEqual(cardWords(c), { title: "New shipment at the spaceport", line: "Update · 2 changes" });
   const w = dialogWords({ check: c, home: "/home/u" });
   assert.equal(w.title, "A faster run is ready");
-  assert.equal(w.lines[0], "A kessel update is waiting: 2 changes on main.");
-  assert.ok(w.lines[1].startsWith("Installing fast-forwards ~/herdr-kessel to bbbbbbb."));
+  assert.deepEqual([w.from, w.to, w.lead], ["aaaaaaa", "bbbbbbb", "2 changes on main"]);
+  assert.ok(w.lines[0].startsWith("Installing fast-forwards ~/herdr-kessel to bbbbbbb and changes nothing else."));
   assert.deepEqual(w.buttons.map((b) => b.label), ["Not now", "Install update"]);
-  assert.equal(dialogWords({ check: c, installing: true }).busy, true);
+  assert.deepEqual(w.steps, []);
+  const going = dialogWords({ check: c, installing: "jump", home: "/home/u" });
+  assert.equal(going.kind, "installing");
+  assert.deepEqual(going.buttons, [{ id: "close", label: "Hide" }]);
+  assert.equal(going.foot, "It keeps going if you close this");
   const done = dialogWords({ check: c, installed: { kind: "done", from: A, target: B, restart: true } });
   assert.deepEqual(done.buttons.map((b) => b.id), ["close", "restart"]);
 });
@@ -248,4 +253,142 @@ test("change and tilde", () => {
   assert.deepEqual(change("fix: x"), { text: "fix: x", pr: null });
   assert.equal(tilde("/home/u/a", "/home/u"), "~/a");
   assert.equal(tilde("/other/a", "/home/u"), "/other/a");
+});
+
+// The rebuilt dialog: the install's steps, its failure, and what's new ------
+
+test("install: tells each step as it starts, fetching main again first", async () => {
+  const f = fakeGit();
+  const shown = await check(f.git);
+  const heard = [];
+  const before = f.calls.length;
+  assert.equal((await install(f.git, shown, (s) => heard.push(s))).kind, "done");
+  assert.deepEqual(heard, ["fetch", "jump"]);
+  const fetch = f.calls.slice(before).find((x) => x.args[0] === "fetch");
+  assert.deepEqual(fetch.args, ["fetch", "--quiet", "--no-tags", "origin", "main"]);
+  assert.equal(fetch.timeout, FETCH_TIMEOUT_MS);
+});
+
+test("install: a fetch that fails stops at the fetch, keeps git's words, and touches nothing", async () => {
+  const f = fakeGit();
+  const shown = await check(f.git);
+  f.s.fetch = "fail";
+  const heard = [];
+  const r = await install(f.git, shown, (s) => heard.push(s));
+  assert.deepEqual(r, {
+    kind: "failed", step: "fetch", reason: "kessel couldn't fetch main: GitHub didn't answer, or git didn't.", unchanged: true,
+    output: "fatal: unable to access the remote",
+  });
+  assert.deepEqual(heard, ["fetch"]);
+  assert.equal(f.calls.filter((x) => x.args[0] === "merge").length, 0);
+  // git killed for time: its error is the output.
+  f.s.fetch = "hang";
+  assert.equal((await install(f.git, shown)).output, "timed out");
+});
+
+test("install: a fast-forward git refuses stops at the jump, with git's words", async () => {
+  const f = fakeGit({ merge: "fail" });
+  const r = await install(f.git, await check(f.git));
+  assert.equal(r.step, "jump");
+  assert.equal(r.output, "fatal: Not possible to fast-forward, aborting.");
+});
+
+test("outputOf: errors first, trimmed, and only the end of a long one", () => {
+  assert.equal(outputOf({ code: 1, stdout: "out\n", stderr: "err\n" }), "err\nout");
+  assert.equal(outputOf({ code: 1, stdout: "" }), "");
+  const long = outputOf({ code: 1, stdout: "", stderr: `${"x".repeat(OUTPUT_MAX)}END` });
+  assert.equal(long.length, OUTPUT_MAX + 1);
+  assert.ok(long.startsWith("…") && long.endsWith("END"));
+});
+
+const marks = (steps) => steps.map((s) => s.mark).join(" ");
+
+test("installSteps: one step at a time, each done before the next", () => {
+  const where = "~/herdr-kessel";
+  assert.equal(marks(installSteps({ step: "fetch", ended: null, where })), "now todo todo");
+  assert.equal(marks(installSteps({ step: "jump", ended: null, where })), "done now todo");
+  assert.equal(marks(installSteps({ step: "reload", ended: null, where })), "done done now");
+  assert.equal(marks(installSteps({ step: null, ended: "done", where })), "done done done");
+  assert.equal(marks(installSteps({ step: null, ended: "done", restart: true, where })), "done done restart");
+  assert.equal(marks(installSteps({ step: "fetch", ended: "failed", where })), "stop todo todo");
+  assert.equal(marks(installSteps({ step: "jump", ended: "failed", where })), "done stop todo");
+  assert.deepEqual(installSteps({ step: "fetch", ended: null, where }).map((s) => s.id), ["fetch", "jump", "reload"]);
+});
+
+test("installSteps: kessel's words for each, with what the step is doing", () => {
+  const where = "~/herdr-kessel";
+  const going = installSteps({ step: "jump", ended: null, behind: 3, where, target: B });
+  assert.deepEqual(going.map((s) => [s.label, s.note]), [
+    ["Fetched main", "3 changes to take"],
+    ["Making the jump", "Fast-forwarding ~/herdr-kessel"],
+    ["Reloading kessel", null],
+  ]);
+  const landed = installSteps({ step: null, ended: "done", where, target: B });
+  assert.deepEqual(landed.map((s) => s.label), ["Fetched main", "Jumped to bbbbbbb", "Landed"]);
+  const restart = installSteps({ step: null, ended: "done", restart: true, where, target: B }).at(-1);
+  assert.deepEqual(restart, { id: "reload", mark: "restart", label: "Restart Herdr when you like", note: "The new toast and overlay load then. Your agents keep running." });
+  assert.equal(installSteps({ step: "fetch", ended: "failed", where })[0].label, "The fetch didn't make it");
+  assert.equal(installSteps({ step: "jump", ended: "failed", where })[1].label, "The jump didn't make it");
+  assert.equal(installSteps({ step: "fetch", ended: null, where })[0].note, "Asking GitHub for the latest shipment");
+  assert.equal(installSteps({ step: "reload", ended: null, where })[2].note, "Reading the clone's new standing");
+});
+
+test("dialogWords: the install's steps while it runs, then landed, with Restart when it needs one", async () => {
+  const c = await check(fakeGit({ diff: "mod/ui.js\n" }).git);
+  const w = dialogWords({ check: c, installing: "fetch", home: "/home/u" });
+  assert.equal(marks(w.steps), "now todo todo");
+  assert.deepEqual([w.from, w.to], ["aaaaaaa", "bbbbbbb"]);
+  const done = dialogWords({ check: c, installed: { kind: "done", from: A, target: B, restart: true }, home: "/home/u" });
+  assert.equal(done.kind, "done");
+  assert.equal(marks(done.steps), "done done restart");
+  assert.deepEqual(done.buttons.map((b) => b.label), ["Later", "Restart Herdr"]);
+  const quiet = dialogWords({ check: c, installed: { kind: "done", from: A, target: B, restart: false } });
+  assert.equal(marks(quiet.steps), "done done done");
+  assert.equal(quiet.lead, "Run made. You're on bbbbbbb.");
+  assert.deepEqual(quiet.buttons.map((b) => b.label), ["Done"]);
+});
+
+test("dialogWords: a failure says what failed, shows git's words, and offers Try again", async () => {
+  const f = fakeGit({ merge: "fail" });
+  const c = await check(f.git);
+  const r = await install(f.git, c);
+  const w = dialogWords({ check: c, installed: r, home: "/home/u" });
+  assert.equal(w.kind, "failed");
+  assert.equal(w.title, "The run didn't make it");
+  assert.deepEqual(w.lines, ["The update stopped: git couldn't fast-forward the clone.", "Nothing in ~/herdr-kessel changed."]);
+  assert.equal(marks(w.steps), "done stop todo");
+  assert.equal(w.output, "fatal: Not possible to fast-forward, aborting.");
+  assert.deepEqual(w.buttons, [{ id: "close", label: "Close" }, { id: "again", label: "Try again" }]);
+  // Another install held the lock: no step failed, so no steps show.
+  const locked = dialogWords({ check: c, installed: LOCKED });
+  assert.deepEqual([locked.steps, locked.output], [[], ""]);
+  assert.equal(locked.buttons.at(-1).label, "Try again");
+  // git stopped mid-way: the step it was on.
+  assert.equal(marks(dialogWords({ check: c, installed: stoppedAt("jump") }).steps), "done stop todo");
+});
+
+test("dialogWords: what's new, one line a commit, the PR split off, and how many more", async () => {
+  const log = Array.from({ length: 8 }, (_, i) => `feat: shipment ${i + 1} (#${40 + i})`).join("\n");
+  const c = await check(fakeGit({ behind: 11, log }).git);
+  const w = dialogWords({ check: c });
+  assert.equal(w.changes.length, 8);
+  assert.deepEqual(w.changes[0], { text: "feat: shipment 1", pr: "#40" });
+  assert.equal(w.more, 3);
+  assert.equal(w.lead, "11 changes on main");
+  assert.equal(dialogWords({ check: await check(fakeGit().git) }).more, 0);
+});
+
+test("dialogWords: every state has a title, a foot line and a main button", async () => {
+  const c = await check(fakeGit().git);
+  const states = [
+    { check: null }, { check: { kind: "none" } }, { check: { kind: "offline" } }, { check: { kind: "current" } },
+    { check: { kind: "refused", reason: "branch", branch: "x", ahead: 0, behind: 1 } }, { check: c }, { check: c, installing: "jump" },
+    { check: c, installed: { kind: "done", from: A, target: B, restart: false } }, { check: c, installed: LOCKED },
+  ];
+  for (const s of states) {
+    const w = dialogWords(s);
+    assert.ok(w.title && w.buttons.length > 0, w.kind);
+    assert.equal(typeof w.foot, "string");
+  }
+  assert.equal(dialogWords({ check: { kind: "none" } }).foot, "");
 });

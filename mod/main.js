@@ -2,7 +2,7 @@
 // kessel: a toast when an agent hands off, opening into an overlay with its
 // commands, each a click from the clipboard.
 //
-// One mod, four roles, by props().role:
+// One mod, several roles, by props().role (plan.js roleOf):
 // - none: the launcher. `mod.open kessel` (the hotkey, the palette) opens it
 //   as a 2 px popup; it starts the watcher, opens the overlay for the newest
 //   handoff at the height it needs, and closes itself.
@@ -13,13 +13,17 @@
 // - "overlay": the overlay dialog for one handoff, or for paging back
 //   through earlier ones (props.history).
 // - "update": the update dialog (update.js decides, updater.js runs git).
+// - a layout block, with no overlay: herdr-scruffy's install gives kessel
+//   one when its config lists kessel as an add-on. It does nothing; the
+//   watcher puts kessel's update button on herdr-scruffy's strip (strip.js).
 //
 // Glue only: every decision a view makes is plan.js's (or data.js's,
 // view.js's, update.js's, runcards.js's), and tested there. What's left here
 // calls Herdr: opening windows, reading shared state, the clipboard, timers.
 import { View, div } from "gpui-kit";
 import {
-  checking, closeOverlay, exec, fonts, home, nextCommand, openOverlay, props, run, setShared, settings, shared, theme, watchFolder,
+  checking, closeOverlay, exec, fonts, home, nextCommand, openOverlay, props, readTextFile, run, setShared, settings, shared, theme,
+  watchFolder,
 } from "herdr";
 import {
   MODEL_KEY, OFFER_EVERY_MS, OFFER_KEY, REQUEST_KEY, SHARE_KEY, cardsFor, freshRequest, kitLive, offerStep, refreshCards, runHandoff, runResult,
@@ -32,12 +36,13 @@ import {
   undoDismiss, visible,
 } from "./store.js";
 import {
-  afterInstallEnded, barWidthFor, canToggleNote, dialogSize, folderChange, historyNatural, isLive, motionOn, needsReopen, noteOpen, overlayCommand, overlayKey,
-  overlayNatural, pageTo, paletteAction, pickShown, progressWithRuns, toastList, toastPlan, toggleNote, updateButtonAction, updateOpening,
-  zoomOf,
+  afterInstallEnded, barWidthFor, canToggleNote, dialogSize, folderChange, historyNatural, isLive, motionOn, noteOpen, overlayCommand, overlayKey,
+  followStep, overlayNatural, pageTo, paletteAction, pickShown, progressWithRuns, roleOf, toastList, toastPlan, toggleNote, updateButtonAction,
+  updateOpening, zoomOf,
 } from "./plan.js";
 import { MOTION, overlayCard, sharingCard, toastStack, updateDialog } from "./ui.js";
-import { KEYS, dialogWords, updateCardFor, updateDialogSize } from "./update.js";
+import { BUTTONS_KEY, BUTTON_EVERY_MS, PRESS_KEY, buttonsStep, freshPress, listedAsAddon, stripButton } from "./strip.js";
+import { KEYS, buttonsKey, dialogWords, enterButton, updateCardFor, updateDialogSize } from "./update.js";
 import {
   checkIfDue, checksOn, dismissCard, forgetInstall, installState, installUpdate, lastChecked, loadCache, refreshLocal, setChecks, updateKey,
 } from "./updater.js";
@@ -82,14 +87,14 @@ function updateCard() {
 }
 
 /**
- * Opens the update dialog, sized to what it says; reopening replaces it.
+ * Opens the update dialog; reopening replaces it. It keeps one size, so
+ * nothing it shows ever reopens it.
  * @param {{ check?: import("./update.js").Check | null, installed?: import("./update.js").Installed | null, checkNow?: boolean }} [state]
  */
 export function openUpdate(state = {}) {
   const z = zoom();
   const vp = viewport();
-  const words = dialogWords({ check: state.checkNow ? null : (state.check ?? lastChecked()?.result ?? null), installed: state.installed ?? null, home: home() });
-  const natural = updateDialogSize(words);
+  const natural = updateDialogSize();
   if (updateOpen.id) closeOverlay(updateOpen.id);
   const { width, height } = dialogSize(natural.width, natural.height, z, vp);
   updateOpen.id = openOverlay({
@@ -230,7 +235,7 @@ function copyStretch(h) {
 export default class Kessel extends View {
   /** @param {unknown} _p @param {Cx} cx */
   init(_p, cx) {
-    this.role = props()?.role ?? "launch";
+    this.role = roleOf(props());
     /** @type {Map<string, Handoff>} */
     this.records = new Map();
     this.flash = null;
@@ -278,6 +283,12 @@ export default class Kessel extends View {
     /** scruffyherdr's model as kessel found it, to tell a running kit from a saved one */
     this.kitSnap = JSON.stringify(shared(MODEL_KEY) ?? null);
     this.kitLive = false;
+    /** @type {number | null} the at of this watcher's strip buttons, so it clears only its own */
+    this.buttonsAt = null;
+    /** @type {number | null} the last strip press acted on */
+    this.lastPressAt = null;
+    /** Whether herdr-scruffy's config lists kessel as an add-on, read with each offer. */
+    this.listed = false;
     if (checking()) return;
     cx.spawn(async (acx) => {
       this.records = await loadAll();
@@ -311,9 +322,10 @@ export default class Kessel extends View {
     cx.timer.every(1500, () => this.sync());
     // scruffyherdr's Run cards: offer ⤢ kessel while its model is there, and
     // answer the rail's clicks. Without scruffyherdr, neither writes anything.
+    // The strip's ⬆ kessel button, while an update waits, the same way.
     this.announce();
-    cx.timer.every(OFFER_EVERY_MS, () => this.announce());
-    cx.timer.every(300, () => this.answerRun());
+    cx.timer.every(Math.min(OFFER_EVERY_MS, BUTTON_EVERY_MS), () => this.announce());
+    cx.timer.every(300, () => { this.answerRun(); this.answerPress(); });
     // Updates: the cached answer at once, a check when one is due, and
     // then a look every half hour at whether one is due. Never in the way:
     // each runs in its own task, and git has its own time limits.
@@ -352,14 +364,36 @@ export default class Kessel extends View {
     });
   }
 
-  /** Offers ⤢ kessel on the rail, fresh, while scruffyherdr's model is there. */
+  /** Offers ⤢ kessel on the rail, fresh, while scruffyherdr's model is there, and keeps the strip button in step. */
   announce(stopping = false) {
+    if (!checking()) {
+      readTextFile(`${home()}/.config/herdr-kit/config.json`).then((t) => { this.listed = listedAsAddon(t); }, () => { this.listed = false; });
+    }
     const model = shared(MODEL_KEY);
     this.kitLive = kitLive(this.kitLive, this.kitSnap, model);
     const step = offerStep({ live: this.kitLive, mineAt: this.offerAt, standing: shared(OFFER_KEY), now: Date.now(), stopping });
+    if (step.write) {
+      setShared(OFFER_KEY, step.value);
+      this.offerAt = step.value?.at ?? null;
+    }
+    this.publishButton(stopping);
+  }
+
+  /** Puts ⬆ kessel on herdr-scruffy's strip while an update waits, and takes it off when none does (strip.js). */
+  publishButton(stopping = false) {
+    const button = stripButton(lastChecked()?.result ?? null, updateCard());
+    const step = buttonsStep({ live: this.kitLive && this.listed, button, mineAt: this.buttonsAt, standing: shared(BUTTONS_KEY), now: Date.now(), stopping });
     if (!step.write) return;
-    setShared(OFFER_KEY, step.value);
-    this.offerAt = step.value?.at ?? null;
+    setShared(BUTTONS_KEY, step.value);
+    this.buttonsAt = step.value.at;
+  }
+
+  /** Opens the update dialog for a click on the strip button, once per click: the toast card's way in. */
+  answerPress() {
+    const press = freshPress(shared(PRESS_KEY), { startedAt: this.startedAt, lastAt: this.lastPressAt, now: Date.now() });
+    if (!press) return;
+    this.lastPressAt = press.at;
+    openUpdate();
   }
 
   /** Takes the offer back, if this watcher made it. */
@@ -380,6 +414,7 @@ export default class Kessel extends View {
     // Until scruffyherdr shows it's running, look on every tick, so ⤢ kessel
     // appears soon after it does rather than at the next 15 s offer.
     if (!this.kitLive) this.announce();
+    else this.publishButton();
     const plan = toastPlan({
       visible: visible(this.records), sharing: sharing(shared(SHARE_KEY)), update: updateCard(),
       updateKey: updateKey(lastChecked()?.result ?? null), undo: pendingUndo(), records: this.records,
@@ -508,8 +543,16 @@ export default class Kessel extends View {
   /** @param {Cx} cx */
   initUpdate(cx) {
     const p = props() ?? {};
-    this.installing = false;
+    /** @type {import("./update.js").Step | null} the install step under way, followed through shared state */
+    this.installing = null;
+    /** @type {import("./update.js").Installed | null} what the install this dialog started returned, once it has */
+    this.returned = null;
     this.closed = false;
+    this.focus = cx.focus_handle();
+    /** The buttons last drawn, and since when: Enter waits a moment after they change. */
+    /** @type {string} */
+    this.buttonsSeen = "";
+    this.buttonsChangedAt = Date.now();
     // An install another dialog started (or this one, before a reload) still shows here.
     // herdr-app check reads no install state, as before: it only loads the view.
     const was = checking() ? { running: null, ended: null } : installState();
@@ -520,31 +563,47 @@ export default class Kessel extends View {
     this.installed = start.installed;
     this.checking = start.checking;
     if (checking()) return;
+    this.focus.focus();
+    cx.spawn(async () => { await readMotion(); });
     if (start.follow) this.followInstall(cx);
     cx.spawn(async (acx) => {
-      if (this.checking) {
-        const checked = await checkIfDue(true).catch(() => null);
-        this.checking = false;
-        this.check = checked?.result ?? { kind: "offline" };
-      } else if (!this.installed && !this.installing) {
-        // Opened from the card: the clone may have moved since the last check.
+      if (this.checking) await this.recheck();
+      else if (!this.installed && !this.installing) {
+        // Opened from the card or the strip: the clone may have moved since the last check.
         await refreshLocal().catch(() => null);
         this.check = lastChecked()?.result ?? this.check;
       } else return;
-      this.resize(acx);
+      this.redraw(acx);
     });
   }
 
-  /** Shows an install under way until shared state says how it ended. @param {Cx} cx */
+  /** Checks now, over the network, and keeps the answer. */
+  async recheck() {
+    this.checking = true;
+    const checked = await checkIfDue(true).catch(() => null);
+    this.checking = false;
+    this.check = checked?.result ?? { kind: "offline" };
+  }
+
+  /** Shows an install under way, step by step, until shared state says how it ended. @param {Cx} cx */
   followInstall(cx) {
-    this.installing = true;
-    const poll = cx.timer.every(500, (tcx) => {
+    this.installing = installState().running?.step ?? "fetch";
+    // A dialog opened on an install under way has seen it already.
+    let seen = Boolean(installState().running);
+    const poll = cx.timer.every(250, (tcx) => {
       const now = installState();
-      if (now.running) return;
+      const at = followStep({ running: Boolean(now.running), seen, returned: this.returned != null });
+      if (at === "waiting") return;
+      if (at === "running" && now.running) {
+        seen = true;
+        if (now.running.step !== this.installing) { this.installing = now.running.step; this.redraw(tcx); }
+        return;
+      }
       poll.cancel();
-      this.installing = false;
-      ({ installed: this.installed, check: this.check } = afterInstallEnded(now.ended, this.check));
-      this.resize(tcx);
+      this.installing = null;
+      // An install that never started (a held lock) shares no result: take the one it returned.
+      ({ installed: this.installed, check: this.check } = afterInstallEnded(seen ? now.ended : (this.returned ?? now.ended), this.check));
+      this.redraw(tcx);
     });
   }
 
@@ -556,18 +615,24 @@ export default class Kessel extends View {
     });
   }
 
-  /** Reopens the dialog at its new height when what it says no longer fits, else redraws. @param {Cx} cx */
-  resize(cx) {
-    if (this.closed) return;
-    const want = dialogSize(0, updateDialogSize(this.updateWords()).height, zoom(), viewport()).height;
-    if (needsReopen(want, props()?.height ?? 0)) openUpdate({ check: this.check, installed: this.installed });
-    else cx.notify();
+  /** Redraws, unless closed. @param {Cx} cx */
+  redraw(cx) {
+    if (!this.closed) cx.notify();
+  }
+
+  /** Starts the install of `c` in a task no view owns, so closing the dialog doesn't stop it, and follows it. @param {import("./update.js").Check} c @param {Cx} cx */
+  startInstall(c, cx) {
+    if (c.kind !== "ready") return;
+    this.returned = null;
+    cx.spawn(async () => { this.returned = await installUpdate(c); }, { owner: null });
+    this.followInstall(cx);
+    this.redraw(cx);
   }
 
   /** @param {string} id @param {Cx} cx */
   updateButton(id, cx) {
     const c = this.check ?? lastChecked()?.result ?? null;
-    const a = updateButtonAction(id, { installed: Boolean(this.installed), check: c, installing: this.installing, running: Boolean(installState().running) });
+    const a = updateButtonAction(id, { installed: Boolean(this.installed), check: c, installing: Boolean(this.installing), running: Boolean(installState().running) });
     if (a?.kind === "close") {
       if (a.forget) forgetInstall();
       closeOverlay(props().overlay);
@@ -576,13 +641,32 @@ export default class Kessel extends View {
       this.installed = null;
       forgetInstall();
       openUpdate({ checkNow: true });
-    } else if (a?.kind === "install" && c?.kind === "ready") {
-      // No view owns the install: closing this dialog doesn't stop it. This
-      // dialog follows it through shared state, as any reopened one would.
-      cx.spawn(async () => { await installUpdate(c); }, { owner: null });
-      this.followInstall(cx);
-      cx.notify();
-    }
+    } else if (a?.kind === "again") {
+      // Try again: a fresh check, then the install of what it finds ready; anything else shows as it is.
+      this.installed = null;
+      forgetInstall();
+      this.checking = true;
+      this.redraw(cx);
+      cx.spawn(async (acx) => {
+        await this.recheck();
+        if (this.closed) return;
+        if (this.check?.kind === "ready") this.startInstall(this.check, acx);
+        else this.redraw(acx);
+      });
+    } else if (a?.kind === "install" && c) this.startInstall(c, cx);
+  }
+
+  /** Enter takes the main button, unless the buttons changed just now; Esc closes. @param {any} e @param {Cx} cx */
+  updateKey(e, cx) {
+    const ks = e.keystroke;
+    if (ks === "escape") { this.updateButton("close", cx); cx.stop_propagation(); return; }
+    if (ks !== "enter" || e.is_held) return;
+    // Buttons can change between frames: count them changed from when this key sees them.
+    const buttons = this.updateWords().buttons;
+    if (buttonsKey(buttons) !== this.buttonsSeen) { this.buttonsSeen = buttonsKey(buttons); this.buttonsChangedAt = Date.now(); }
+    const id = enterButton(buttons, this.buttonsChangedAt, Date.now());
+    if (id) this.updateButton(id, cx);
+    cx.stop_propagation();
   }
 
   // Rendering ---------------------------------------------------------------
@@ -590,8 +674,16 @@ export default class Kessel extends View {
   /** @param {Cx} _cx */
   render(_cx) {
     const { p, f } = look();
+    if (this.role === "block") return div().size(0);
     if (this.role === "watch" || this.role === "launch") return div().size(2);
-    if (this.role === "update") return updateDialog(this.updateWords(), p, f, (id, cx2) => this.updateButton(id, cx2));
+    if (this.role === "update") {
+      const w = this.updateWords();
+      const seen = buttonsKey(w.buttons);
+      if (seen !== this.buttonsSeen) { this.buttonsSeen = seen; this.buttonsChangedAt = Date.now(); }
+      return div().id("kessel-update-keys").size_full().track_focus(this.focus)
+        .on_key_down((e, cx2) => this.updateKey(e, cx2))
+        .child(updateDialog(w, p, f, (id, cx2) => this.updateButton(id, cx2)));
+    }
     if (this.role === "toast") {
       // Sharing the screen: no handoff shows, even before the watcher's next
       // tick reopens this toast without them; an update or Undo card still does.

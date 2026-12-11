@@ -177,7 +177,7 @@ export function motionOn(r) {
  * dialog started (or this one, before a reload), showing how the last one
  * ended, or checking.
  * @param {{ check: import("./update.js").Check | null, installed: import("./update.js").Installed | null, checkNow: boolean,
- *   was: { running: string | null, ended: import("./update.js").Installed | null } }} s
+ *   was: { running: unknown, ended: import("./update.js").Installed | null } }} s
  */
 export function updateOpening({ check, installed, checkNow, was }) {
   return {
@@ -201,17 +201,44 @@ export function afterInstallEnded(ended, check) {
  * an update is ready and none is already running.
  * @param {string} id
  * @param {{ installed: boolean, check: import("./update.js").Check | null, installing: boolean, running: boolean }} s
- * @returns {{ kind: "close", forget: boolean } | { kind: "restart" } | { kind: "recheck" } | { kind: "install" } | null}
+ * `again` (Try again, after a failed install) checks afresh and installs
+ * what that check finds ready, which may be newer than what failed.
+ * @returns {{ kind: "close", forget: boolean } | { kind: "restart" } | { kind: "recheck" } | { kind: "install" } | { kind: "again" } | null}
  */
 export function updateButtonAction(id, { installed, check, installing, running }) {
   if (id === "close") return { kind: "close", forget: installed };
   if (id === "restart") return { kind: "restart" };
   if (id === "check") return { kind: "recheck" };
+  if (id === "again") return !installing && !running ? { kind: "again" } : null;
   if (id === "install") return check?.kind === "ready" && !installing && !running ? { kind: "install" } : null;
   return null;
 }
 
-/** Whether the update dialog must reopen at a new height, rather than redraw. @param {number} want @param {number} had */
-export function needsReopen(want, had) {
-  return Math.abs(want - had) > 12;
+/**
+ * Where a dialog following an install stands, at each look at shared state:
+ * - "running": the install's record is there;
+ * - "ended": it has gone after being seen, or the install returned (one
+ *   that never started, such as a held lock, leaves no record at all);
+ * - "waiting": neither yet: the install is still taking its lock.
+ * @param {{ running: boolean, seen: boolean, returned: boolean }} s
+ * @returns {"running" | "ended" | "waiting"}
+ */
+export function followStep({ running, seen, returned }) {
+  if (running) return "running";
+  return seen || returned ? "ended" : "waiting";
+}
+
+/**
+ * Which of kessel's roles this copy plays. A copy opened as an overlay names
+ * its role, except the launcher (mod.open: the hotkey, the palette). A copy
+ * with no overlay sits in a layout block: herdr-scruffy's install gives each
+ * add-on it lists one, 0 px wide. That copy does nothing at all; the watcher
+ * already runs, and puts kessel's button on the strip.
+ * @param {unknown} p props()
+ * @returns {string}
+ */
+export function roleOf(p) {
+  const o = /** @type {any} */ (p);
+  if (typeof o?.role === "string") return o.role;
+  return o?.overlay ? "launch" : "block";
 }

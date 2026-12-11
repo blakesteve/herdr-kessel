@@ -494,6 +494,32 @@ export const OVERLAY = {
 export const SCENES = /** @type {const} */ (["nebula", "maw", "hyperspace", "asteroids"]);
 /** Each scene is a square this many px; the cards center it and crop the rest. */
 export const SCENE_PX = 960;
+
+/** How solid the panel color is over the update dialog header's scene, above its text. */
+export const VEIL_TOP = 0.2;
+
+/**
+ * The update dialog header's veil over its scene, as bands of the panel
+ * color laid from the bottom edge up, so they follow the header as it grows:
+ * the text's height (`text`) from solid at the edge to the glass at the
+ * text's top, then a ramp (`ramp`) from the glass down to clear. Under the
+ * whole header lies a thin veil, VEIL_TOP, which lifts when the run lands.
+ * @param {number} text @param {number} ramp
+ * @returns {{ bottom: number, h: number, alpha: number }[]}
+ */
+export function heroVeil(text, ramp) {
+  const bands = 8;
+  /** @type {{ bottom: number, h: number, alpha: number }[]} */
+  const out = [];
+  // Edge to edge, no overlap: two veils over one row would draw it darker.
+  const span = (/** @type {number} */ from, /** @type {number} */ size, /** @type {number} */ i) => {
+    const bottom = from + Math.round((i * size) / bands);
+    return { bottom, h: from + Math.round(((i + 1) * size) / bands) - bottom };
+  };
+  for (let i = 0; i < bands; i++) out.push({ ...span(0, text, i), alpha: 1 - ((1 - GLASS) * i) / (bands - 1) });
+  for (let i = 0; i < bands; i++) out.push({ ...span(text, ramp, i), alpha: (GLASS * (bands - 1 - i)) / bands });
+  return out;
+}
 /**
  * How opaque the glass over a scene is. 0.76 keeps every text color at 4.5:1
  * or better over the brightest glyph-sized (12 px) patch of every scene:

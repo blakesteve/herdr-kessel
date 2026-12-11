@@ -6,7 +6,7 @@
 import { appHome, exec, readTextFile, setShared, shared, writeTextFile } from "herdr";
 import {
   KEYS, LOCKED, STOPPED, cardDismissedFrom, changedCheck, check, checkLocal, checksOnFrom, checksValue, due, install, installStateOf,
-  parseCache, updateKey, validChecked, wantsLocalRefresh,
+  installingRecord, parseCache, stoppedAt, updateKey, validChecked, wantsLocalRefresh,
 } from "./update.js";
 
 export { KEYS, updateKey };
@@ -23,7 +23,7 @@ const lockPath = () => `${appHome()}/data/kessel/update.lock`;
 /** git in the clone: never prompts for a password, never takes an optional lock. @type {import("./update.js").Git} */
 const git = async (args, timeout) => {
   const r = await exec("env", ["GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "git", "-C", clone(), ...args], { timeout });
-  return { code: r.code, stdout: r.stdout };
+  return { code: r.code, stdout: r.stdout, stderr: r.stderr };
 };
 
 /** Whether update checks are on (the default). */
@@ -94,7 +94,7 @@ export async function refreshLocal() {
   if (changedCheck(result, last.result)) await share(result, last.at);
 }
 
-/** The install under way, or how the last one ended (within the hour), from shared state. */
+/** The install under way (its target and step), or how the last one ended (within the hour), from shared state. */
 export function installState() {
   return installStateOf(shared(KEYS.installing), shared(KEYS.installed), Date.now());
 }
@@ -106,7 +106,8 @@ export function forgetInstall() {
 
 /**
  * Installs the shown update under a lock (a folder: making one is atomic),
- * then shares how it ended and the clone's new standing. Shared state, not
+ * sharing each step as it starts, then how it ended and the clone's new
+ * standing. Shared state, not
  * the dialog, carries the result: the caller runs this in a task no view
  * owns, so closing the dialog doesn't stop it, and a dialog opened later
  * (or reloaded, when the update rewrote the mod's own files) still learns
@@ -119,18 +120,28 @@ export async function installUpdate(ready) {
   await exec("find", [lockPath(), "-maxdepth", "0", "-mmin", "+10", "-exec", "rmdir", "{}", ";"]).catch(() => null);
   const locked = await exec("mkdir", [lockPath()]).catch(() => ({ code: 1 }));
   if (locked.code !== 0) return LOCKED;
-  setShared(KEYS.installing, ready.target);
+  /** @type {import("./update.js").Step} */
+  let step = "fetch";
+  const record = (/** @type {import("./update.js").Step} */ s) => {
+    step = s;
+    setShared(KEYS.installing, installingRecord(ready.target, s, Date.now()));
+  };
+  record("fetch");
   /** @type {Installed} */
   let result = STOPPED;
   try {
-    result = await install(git, ready);
+    result = await install(git, ready, record);
   } catch {
-    // keep the failure above
+    result = stoppedAt(step);
   } finally {
+    // How it ended, the record and the lock go first: the fast-forward
+    // rewrote the mod, and Herdr may reload it before the rest is done.
+    if (result.kind === "done") record("reload");
     setShared(KEYS.installed, { at: Date.now(), result });
     setShared(KEYS.installing, null);
     await exec("rmdir", [lockPath()]).catch(() => null);
-    await refreshLocal().catch(() => null);
   }
+  // The reload: the clone's new standing, which clears the card and the strip button.
+  await refreshLocal().catch(() => null);
   return result;
 }

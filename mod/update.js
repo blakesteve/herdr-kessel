@@ -20,7 +20,7 @@ export const CHANGES_SHOWN = 8;
 export const BRANCH = "main";
 
 /**
- * @typedef {{ code: number, stdout: string }} GitResult
+ * @typedef {{ code: number, stdout: string, stderr?: string }} GitResult
  * @typedef {(args: string[], timeout: number) => Promise<GitResult>} Git
  *   Runs git in the clone. Rejects when it can't run or is killed for time.
  * @typedef {{ text: string, pr: string | null }} Change
@@ -132,28 +132,61 @@ export async function standing(git) {
 }
 
 /**
- * @typedef {{ kind: "done", from: string, target: string, restart: boolean } |
- *   { kind: "moved", check: Check } |
- *   { kind: "failed", reason: string, unchanged: boolean }} Installed
+ * The install's steps, in order: fetch main again, fast-forward the clone to
+ * it, then reload (read the clone's new standing, which clears the card).
+ * @typedef {"fetch" | "jump" | "reload"} Step
  */
+export const STEPS = /** @type {const} */ (["fetch", "jump", "reload"]);
 
 /**
- * Installs the update the dialog showed, `ready`: rechecks first, and goes
- * ahead only if the clone is still exactly where it was (same HEAD, main,
- * nothing changed) and `ready.target` is still origin/main's. Then one
- * fast-forward. The caller holds the lock.
+ * @typedef {{ kind: "done", from: string, target: string, restart: boolean } |
+ *   { kind: "moved", check: Check } |
+ *   { kind: "failed", reason: string, unchanged: boolean, step?: Step, output?: string }} Installed
+ */
+
+/** How much of git's output a failure keeps. */
+export const OUTPUT_MAX = 2000;
+
+/** Runs `git` for its whole answer: a failure to run comes back as exit -1 with the error as its output. @param {Git} git @param {string[]} args @param {number} timeout */
+async function attempt(git, args, timeout) {
+  try {
+    return await git(args, timeout);
+  } catch (e) {
+    return { code: -1, stdout: "", stderr: String(/** @type {any} */ (e)?.message ?? e) };
+  }
+}
+
+/** What git said, for a failure: its errors first, trimmed, at most OUTPUT_MAX characters from the end. @param {GitResult} r */
+export function outputOf(r) {
+  const text = [r.stderr ?? "", r.stdout ?? ""].map((t) => t.trim()).filter(Boolean).join("\n");
+  return text.length > OUTPUT_MAX ? `…${text.slice(-OUTPUT_MAX)}` : text;
+}
+
+/**
+ * Installs the update the dialog showed, `ready`: fetches main again, and
+ * goes ahead only if the clone is still exactly where it was (same HEAD,
+ * main, nothing changed) and `ready.target` is still origin/main's. Then one
+ * fast-forward. `onStep` hears each step as it starts. The caller holds the
+ * lock.
  * @param {Git} git
  * @param {{ from: string, target: string }} ready
+ * @param {(step: Step) => void} [onStep]
  * @returns {Promise<Installed>}
  */
-export async function install(git, ready) {
+export async function install(git, ready, onStep = () => {}) {
+  onStep("fetch");
+  const fetched = await attempt(git, ["fetch", "--quiet", "--no-tags", "origin", BRANCH], FETCH_TIMEOUT_MS);
+  if (fetched.code !== 0) {
+    return { kind: "failed", step: "fetch", reason: "kessel couldn't fetch main: GitHub didn't answer, or git didn't.", unchanged: true, output: outputOf(fetched) };
+  }
   const now = await standing(git);
   if (now.kind !== "ready" || now.from !== ready.from || now.target !== ready.target) return { kind: "moved", check: now };
-  const ff = await ask(git, ["merge", "--ff-only", "--quiet", ready.target], INSTALL_TIMEOUT_MS);
+  onStep("jump");
+  const ff = await attempt(git, ["merge", "--ff-only", "--quiet", ready.target], INSTALL_TIMEOUT_MS);
   const head = (await ask(git, ["rev-parse", "HEAD"]))?.trim();
-  if (ff == null || head !== ready.target) {
+  if (ff.code !== 0 || head !== ready.target) {
     // Say the clone is untouched only when git says HEAD is where it was.
-    return { kind: "failed", reason: "git couldn't fast-forward the clone.", unchanged: head === ready.from };
+    return { kind: "failed", step: "jump", reason: "git couldn't fast-forward the clone.", unchanged: head === ready.from, output: outputOf(ff) };
   }
   return { kind: "done", from: ready.from, target: ready.target, restart: now.restart };
 }
@@ -189,74 +222,126 @@ export function cardWords(c) {
 }
 
 /**
- * @typedef {{ id: "close" | "install" | "restart" | "check", label: string }} Button
- * @typedef {{ title: string, lines: string[], changes: Change[], more: number,
- *   busy: boolean, buttons: Button[] }} DialogWords
+ * @typedef {{ id: "close" | "install" | "restart" | "check" | "again", label: string }} Button
+ * @typedef {"done" | "now" | "todo" | "restart" | "stop"} Mark
+ *   How a step stands, drawn as a glyph so color never stands alone: done ✓,
+ *   now a spinner, todo an empty circle, restart ↻, stop !.
+ * @typedef {{ id: Step, mark: Mark, label: string, note: string | null }} StepView
+ * @typedef {{ kind: string, title: string, from: string | null, to: string | null, lead: string | null,
+ *   lines: string[], changes: Change[], more: number, steps: StepView[], output: string,
+ *   foot: string, buttons: Button[] }} DialogWords
  */
 
+const short = (/** @type {string | null | undefined} */ sha) => (sha ? sha.slice(0, 7) : null);
+
 /**
- * Everything the update dialog says. The last button is the main one.
- * @param {{ check: Check | null, installing?: boolean, installed?: Installed | null, home?: string }} s
+ * The install's three steps, as they stand: `step` is the one under way (or
+ * the one that failed), `ended` how the install ended, if it has.
+ * @param {{ step: Step | null, ended: "done" | "failed" | null, restart?: boolean, behind?: number | null, where: string, target?: string | null }} s
+ * @returns {StepView[]}
+ */
+export function installSteps({ step, ended, restart = false, behind = null, where, target = null }) {
+  const at = ended === "done" ? STEPS.length : STEPS.indexOf(step ?? "fetch");
+  /** @param {number} i @returns {Mark} */
+  const mark = (i) => (i < at ? "done" : i > at ? "todo" : ended === "failed" ? "stop" : "now");
+  const to = short(target) ?? "the new shipment";
+  const [fetch, jump, reload] = [0, 1, 2].map(mark);
+  /** @type {StepView[]} */
+  const steps = [
+    {
+      id: "fetch", mark: fetch,
+      label: fetch === "done" ? "Fetched main" : fetch === "stop" ? "The fetch didn't make it" : "Fetching main",
+      note: fetch === "now" ? "Asking GitHub for the latest shipment" : fetch === "done" && behind ? `${plural(behind, "change")} to take` : null,
+    },
+    {
+      id: "jump", mark: jump,
+      label: jump === "done" ? `Jumped to ${to}` : jump === "stop" ? "The jump didn't make it" : "Making the jump",
+      note: jump === "now" ? `Fast-forwarding ${where}` : jump === "done" ? "A fast-forward: nothing of yours was touched" : null,
+    },
+    reload === "done" && restart
+      ? { id: "reload", mark: "restart", label: "Restart Herdr when you like", note: "The new toast and overlay load then. Your agents keep running." }
+      : {
+        id: "reload", mark: reload,
+        label: reload === "done" ? "Landed" : "Reloading kessel",
+        note: reload === "now" ? "Reading the clone's new standing" : reload === "done" ? "The hook and the mod run the new code now" : null,
+      },
+  ];
+  return steps;
+}
+
+/**
+ * Everything the update dialog says. The last button is the main one, the
+ * one Enter takes. `installing` is the step under way, or null for none.
+ * @param {{ check: Check | null, installing?: Step | null, installed?: Installed | null, home?: string }} s
  * @returns {DialogWords}
  */
-export function dialogWords({ check: c, installing = false, installed = null, home = "" }) {
-  const base = { changes: /** @type {Change[]} */ ([]), more: 0, busy: false };
+export function dialogWords({ check: c, installing = null, installed = null, home = "" }) {
   const where = c?.root ? tilde(c.root, home) : "your kessel clone";
+  const ready = c?.kind === "ready" ? c : null;
+  const base = {
+    from: /** @type {string | null} */ (null), to: /** @type {string | null} */ (null), lead: /** @type {string | null} */ (null), lines: /** @type {string[]} */ ([]), changes: /** @type {Change[]} */ ([]), more: 0,
+    steps: /** @type {StepView[]} */ ([]), output: "", foot: where,
+  };
   if (installing) {
-    return { ...base, busy: true, title: "Making the run", lines: [`Fast-forwarding ${where} to the new shipment.`], buttons: [] };
+    return {
+      ...base, kind: "installing", title: "Making the run", from: short(ready?.from), to: short(ready?.target),
+      steps: installSteps({ step: installing, ended: null, behind: ready?.behind ?? null, where, target: ready?.target }),
+      foot: "It keeps going if you close this", buttons: [{ id: "close", label: "Hide" }],
+    };
   }
   if (installed?.kind === "done") {
     return {
-      ...base, title: "Landed",
-      lines: installed.restart
-        ? ["kessel is up to date. The hook runs the new code from its next turn.", "Restart Herdr to load the new toast and overlay. Your agents keep running."]
-        : ["kessel is up to date, and nothing needs a restart: the hook and the mod both run the new code now."],
+      ...base, kind: "done", title: "Landed", from: short(installed.from), to: short(installed.target),
+      lead: `Run made. You're on ${short(installed.target)}.`,
+      steps: installSteps({ step: null, ended: "done", restart: installed.restart, behind: ready?.behind ?? null, where, target: installed.target }),
       buttons: installed.restart ? [{ id: "close", label: "Later" }, { id: "restart", label: "Restart Herdr" }] : [{ id: "close", label: "Done" }],
     };
   }
   if (installed?.kind === "failed") {
     return {
-      ...base, title: "The run didn't make it",
+      ...base, kind: "failed", title: "The run didn't make it", from: short(ready?.from), to: short(ready?.target),
       lines: [
         `The update stopped: ${installed.reason}`,
         installed.unchanged ? `Nothing in ${where} changed.` : `Run git status in ${where} to see where it stands.`,
       ],
-      buttons: [{ id: "close", label: "Close" }, { id: "check", label: "Check again" }],
+      steps: installed.step ? installSteps({ step: installed.step, ended: "failed", behind: ready?.behind ?? null, where, target: ready?.target }) : [],
+      output: installed.output ?? "",
+      buttons: [{ id: "close", label: "Close" }, { id: "again", label: "Try again" }],
     };
   }
-  if (!c) return { ...base, busy: true, title: "Checking the spaceport", lines: ["Looking for a kessel update."], buttons: [{ id: "close", label: "Close" }] };
+  if (!c) return { ...base, kind: "checking", title: "Checking the spaceport", lines: ["Looking for a kessel update."], buttons: [{ id: "close", label: "Close" }] };
   switch (c.kind) {
     case "none":
       return {
-        ...base, title: "No clone to update",
+        ...base, kind: "none", title: "No clone to update", foot: "",
         lines: ["kessel isn't running from a git clone, so it can't update itself. Install it as the README says to get updates."],
         buttons: [{ id: "close", label: "Close" }],
       };
     case "offline":
       return {
-        ...base, title: "No signal from the spaceport",
+        ...base, kind: "offline", title: "No signal from the spaceport",
         lines: ["kessel couldn't check for an update: GitHub didn't answer, or git didn't. It will try again later."],
         buttons: [{ id: "close", label: "Close" }, { id: "check", label: "Try again" }],
       };
     case "current":
-      return { ...base, title: "No new shipments", lines: ["kessel is up to date."], buttons: [{ id: "close", label: "Done" }] };
+      return { ...base, kind: "current", title: "No new shipments", lines: ["kessel is up to date."], buttons: [{ id: "close", label: "Done" }] };
     case "refused": {
       const why = c.reason === "changes" ? `${where} has local changes. Commit or stash them, then check again.`
         : c.reason === "branch" ? `${where} is on ${c.branch || "a detached HEAD"}, not ${BRANCH}. Switch back to ${BRANCH} to take it.`
           : `${where} has ${plural(c.ahead, "commit")} that ${BRANCH} doesn't. Push or drop them, then check again.`;
       return {
-        ...base, title: "Grounded",
+        ...base, kind: "refused", title: "Grounded",
         lines: [`A kessel update is waiting (${plural(c.behind, "change")}), but it won't touch your clone: ${why}`],
         buttons: [{ id: "close", label: "Close" }, { id: "check", label: "Check again" }],
       };
     }
     case "ready":
       return {
-        ...base, title: "A faster run is ready",
+        ...base, kind: "ready", title: "A faster run is ready", from: short(c.from), to: short(c.target),
+        lead: `${plural(c.behind, "change")} on ${BRANCH}`,
         changes: c.changes, more: Math.max(0, c.behind - c.changes.length),
         lines: [
-          `A kessel update is waiting: ${plural(c.behind, "change")} on ${BRANCH}.`,
-          `Installing fast-forwards ${where} to ${c.target.slice(0, 7)}. It changes that clone and nothing else: if an update needs a setting changed, its notes say so.`,
+          `Installing fast-forwards ${where} to ${short(c.target)} and changes nothing else. If an update needs a setting changed, its notes say so.`,
           c.restart
             ? "The hook takes it at once. Restart Herdr afterward to load the new toast and overlay; your agents keep running."
             : "The hook and the mod both take it at once: no restart needed.",
@@ -264,7 +349,7 @@ export function dialogWords({ check: c, installing = false, installed = null, ho
         buttons: [{ id: "close", label: "Not now" }, { id: "install", label: "Install update" }],
       };
   }
-  return { ...base, title: "No new shipments", lines: [], buttons: [{ id: "close", label: "Close" }] };
+  return { ...base, kind: "current", title: "No new shipments", buttons: [{ id: "close", label: "Close" }] };
 }
 
 // What updater.js reads and writes, decided here -----------------------------
@@ -282,8 +367,13 @@ export const INSTALLED_SHOWN_MS = 3600 * 1000;
 /** The result when another install holds the lock. @type {Installed} */
 export const LOCKED = { kind: "failed", reason: "another update is already running.", unchanged: true };
 
-/** The result when git stops before install() returns. @type {Installed} */
-export const STOPPED = { kind: "failed", reason: "git stopped before it finished.", unchanged: false };
+/** The result when git stops before install() returns, at `step` if known. @param {Step} [step] @returns {Installed} */
+export function stoppedAt(step) {
+  return { kind: "failed", reason: "git stopped before it finished.", unchanged: false, ...(step ? { step } : {}) };
+}
+
+/** The same, before any step is known. */
+export const STOPPED = stoppedAt();
 
 /** Whether update checks are on: on unless turned off. @param {unknown} v shared(KEYS.off) */
 export function checksOnFrom(v) {
@@ -348,34 +438,72 @@ export function changedCheck(now, was) {
   return JSON.stringify(now) !== JSON.stringify(was);
 }
 
+/** An install record older than this is from a run that died (the longest one takes about 1.5 minutes). */
+export const INSTALL_STALE_MS = 5 * 60 * 1000;
+
 /**
- * The install under way (its target), and how the last one ended while it's
- * recent, from shared state.
+ * The install under way (its target and step), and how the last one ended
+ * while it's recent, from shared state. A bare target is an older kessel's
+ * record, at its first step.
  * @param {unknown} running shared(KEYS.installing) @param {unknown} ended shared(KEYS.installed) @param {number} now
- * @returns {{ running: string | null, ended: Installed | null }}
+ * @returns {{ running: { target: string, step: Step } | null, ended: Installed | null }}
  */
 export function installStateOf(running, ended, now) {
   const e = /** @type {any} */ (ended);
+  const r = /** @type {any} */ (running);
+  const live = typeof r === "string" ? { target: r, step: /** @type {Step} */ ("fetch") }
+    : r && typeof r.target === "string" && STEPS.includes(r.step) && Number.isFinite(r.at) && now - r.at < INSTALL_STALE_MS && r.at <= now + 60000
+      ? { target: r.target, step: /** @type {Step} */ (r.step) } : null;
   return {
-    running: typeof running === "string" ? running : null,
+    running: live,
     ended: e && Number.isFinite(e.at) && now - e.at < INSTALLED_SHOWN_MS ? /** @type {Installed} */ (e.result) : null,
   };
 }
 
+/** The shared record of a step under way. @param {string} target @param {Step} step @param {number} now */
+export function installingRecord(target, step, now) {
+  return { target, step, at: now };
+}
+
 // The update dialog's size, from what it says --------------------------------
 
-/** The update dialog's measures, in px. */
-export const UPDATE = { width: 520, pad: 24, title: 30, gap: 16, line: 20, lineGap: 6, label: 16, labelGap: 8, change: 24, buttons: 40 };
+/** The update dialog's measures, in px. It keeps one size in every state, so it never jumps or reopens: its body scrolls. */
+export const UPDATE = { width: 520, height: 600, heroText: 96, pad: 24, dot: 26, step: 58, buttons: 40 };
 
-/** The update dialog's size in px for `w`: its width, and a height that fits what it says.
- * @param {DialogWords} w */
-export function updateDialogSize(w) {
-  const U = UPDATE;
-  const textW = U.width - 2 * U.pad;
-  const lines = w.lines.reduce((n, l) => n + Math.max(1, Math.ceil((l.length * 7.7) / textW)), 0);
-  const lineGaps = Math.max(0, w.lines.length - 1) * U.lineGap;
-  const changes = w.changes.length ? U.label + U.labelGap + w.changes.length * U.change + (w.more ? U.change : 0) + U.gap : 0;
-  return { width: U.width, height: U.pad + U.title + U.gap + lines * U.line + lineGaps + U.gap + changes + U.buttons + U.pad + 12 };
+/**
+ * The header's height for each state, in px: the dialog keeps its size, and
+ * the header takes the room the body doesn't need. What's new needs the most
+ * body; the install's three steps need little, so the scene grows while it
+ * runs and stays grown once landed; a failure needs room for git's words.
+ * @param {string} kind DialogWords.kind
+ */
+export function heroHeight(kind) {
+  if (kind === "installing" || kind === "done") return 300;
+  if (kind === "failed") return 140;
+  return 196;
+}
+
+/** The update dialog's size in px. */
+export function updateDialogSize() {
+  return { width: UPDATE.width, height: UPDATE.height };
+}
+
+/** Enter is ignored this long after the buttons change: it was meant for the ones before. */
+export const SETTLE_MS = 600;
+
+/**
+ * What Enter presses in the update dialog: the main (last) button, unless
+ * the buttons changed under the key, or none is there.
+ * @param {Button[]} buttons @param {number} changedAt when they last changed @param {number} now
+ */
+export function enterButton(buttons, changedAt, now) {
+  if (!buttons.length || now - changedAt < SETTLE_MS) return null;
+  return buttons[buttons.length - 1].id;
+}
+
+/** What identifies a set of buttons, to tell when they change. @param {Button[]} buttons */
+export function buttonsKey(buttons) {
+  return buttons.map((b) => b.id).join(",");
 }
 
 /** Whether a dialog button is the main one: the last, unless it only closes. @param {Button[]} buttons @param {number} i */

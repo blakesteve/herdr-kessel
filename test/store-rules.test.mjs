@@ -5,8 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { HISTORY_SHOWN, asRecord, historyFileNames, liveFileNames, scenesOnFrom, slim } from "../mod/data.js";
 import {
-  INSTALLED_SHOWN_MS, KEYS, LOCKED, STOPPED, UPDATE, cardDismissedFrom, changedCheck, checksOnFrom, checksValue, dialogWords, installStateOf,
-  isMainButton, parseCache, updateCardFor, updateDialogSize, updateKey, validChecked, wantsLocalRefresh,
+  INSTALLED_SHOWN_MS, INSTALL_STALE_MS, KEYS, LOCKED, STOPPED, UPDATE, buttonsKey, cardDismissedFrom, changedCheck, checksOnFrom, checksValue,
+  enterButton, heroHeight, installStateOf, installingRecord, isMainButton, parseCache, updateCardFor, updateDialogSize, updateKey, validChecked, wantsLocalRefresh,
 } from "../mod/update.js";
 
 test("liveFileNames: <terminal>.json only, never a temp file, a dotfile or a folder", () => {
@@ -84,9 +84,18 @@ test("refreshing the answer locally: only with checks on, after a check that rea
   assert.equal(changedCheck(ready, { ...ready, behind: 3 }), true);
 });
 
-test("installStateOf: the target under way, and how the last ended within the hour", () => {
+test("installStateOf: the target and step under way, and how the last ended within the hour", () => {
   const result = { kind: "done", from: "a", target: "b", restart: false };
-  assert.deepEqual(installStateOf("b", null, 0), { running: "b", ended: null });
+  // An older kessel's record, a bare target: at its first step.
+  assert.deepEqual(installStateOf("b", null, 0), { running: { target: "b", step: "fetch" }, ended: null });
+  const t = 10 * INSTALL_STALE_MS;
+  assert.deepEqual(installStateOf(installingRecord("b", "jump", t), null, t + 1).running, { target: "b", step: "jump" });
+  assert.deepEqual(installStateOf(installingRecord("b", "reload", t), null, t).running, { target: "b", step: "reload" });
+  // A record from a run that died is no install under way, and neither is a bad step or a future stamp.
+  assert.equal(installStateOf(installingRecord("b", "jump", t), null, t + INSTALL_STALE_MS).running, null);
+  assert.equal(installStateOf(installingRecord("b", "push", t), null, t).running, null);
+  assert.equal(installStateOf(installingRecord("b", "jump", t + 61000), null, t).running, null);
+  assert.equal(installStateOf({ target: "b", step: "jump" }, null, t).running, null);
   assert.deepEqual(installStateOf(null, { at: 1000, result }, 1000 + INSTALLED_SHOWN_MS - 1), { running: null, ended: result });
   assert.equal(installStateOf(null, { at: 1000, result }, 1000 + INSTALLED_SHOWN_MS).ended, null);
   assert.equal(installStateOf(7, { at: "x", result }, 0).running, null);
@@ -103,14 +112,28 @@ test("install failures say what happened, and whether the clone changed", () => 
   });
 });
 
-test("updateDialogSize: grows with what the dialog says, and with what's new", () => {
-  const short = updateDialogSize(dialogWords({ check: { kind: "current" } }));
-  assert.equal(short.width, UPDATE.width);
-  const withChanges = updateDialogSize(dialogWords({ check: { ...ready, changes: [{ text: "a", pr: null }, { text: "b", pr: "#3" }], behind: 4 } }));
-  assert.ok(withChanges.height > short.height);
-  const long = updateDialogSize({ title: "t", lines: ["x".repeat(400)], changes: [], more: 0, busy: false, buttons: [] });
-  const one = updateDialogSize({ title: "t", lines: ["x"], changes: [], more: 0, busy: false, buttons: [] });
-  assert.ok(long.height > one.height, "a long line wraps");
+test("updateDialogSize: one size in every state, so the dialog never jumps or reopens", () => {
+  assert.deepEqual(updateDialogSize(), { width: UPDATE.width, height: UPDATE.height });
+  // The header grows while the install runs, with room left for its three steps, the slider and the buttons.
+  const steps = 18 + 2 * UPDATE.step + UPDATE.dot + 11;
+  for (const kind of ["installing", "done"]) assert.ok(UPDATE.height >= heroHeight(kind) + steps + UPDATE.buttons + 2 * UPDATE.pad + 14, kind);
+});
+
+test("heroHeight: the scene takes the room the body doesn't need", () => {
+  assert.equal(heroHeight("installing"), heroHeight("done"));
+  assert.ok(heroHeight("installing") > heroHeight("ready"), "the scene grows while the install runs");
+  assert.ok(heroHeight("failed") < heroHeight("ready"), "a failure needs room for what git said");
+  assert.equal(heroHeight("current"), heroHeight("ready"));
+});
+
+test("enterButton: the main button, but not in the moment the buttons change", () => {
+  const b = [{ id: "close", label: "Not now" }, { id: "install", label: "Install update" }];
+  assert.equal(enterButton(b, 1000, 1000 + 600), "install");
+  // A double press: the second Enter lands as Install turns into Hide.
+  assert.equal(enterButton([{ id: "close", label: "Hide" }], 1000, 1000 + 599), null);
+  assert.equal(enterButton([{ id: "close", label: "Done" }], 0, 5000), "close");
+  assert.equal(enterButton([], 0, 5000), null);
+  assert.equal(buttonsKey(b), "close,install");
 });
 
 test("isMainButton: the last button, unless it only closes", () => {
