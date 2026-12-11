@@ -229,6 +229,17 @@ export function followStep({ running, seen, returned }) {
 }
 
 /**
+ * Whether the update dialog's window isn't the size it needs, so it reopens
+ * itself at that size. An older kessel may have opened it at the size its
+ * own words needed. `had` is the window height its opener gave (props), none
+ * when unknown: then it stays as it is, so it can never reopen in a loop.
+ * @param {unknown} had @param {number} want
+ */
+export function misSized(had, want) {
+  return typeof had === "number" && Number.isFinite(had) && Math.abs(had - want) > 12;
+}
+
+/**
  * Which of kessel's roles this copy plays. A copy opened as an overlay names
  * its role, except the launcher (mod.open: the hotkey, the palette). A copy
  * with no overlay sits in a layout block: herdr-scruffy's install gives each

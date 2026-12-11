@@ -224,6 +224,11 @@ date with `origin/main`. It does that for you, and only when you say so.
   step it's on. Enter takes the main button (not in the moment the buttons
   change, so a double press can't install by accident); Esc closes. With
   reduced motion on, nothing eases, slides or spins.
+- **It always fits its window.** The dialog keeps one size. If an older
+  kessel opened it at another size (kessel #8 reopened it, as its install
+  landed, at the height its own words needed), it reopens itself at its own.
+  In a window shorter than the dialog, the header gives way first, so the
+  buttons always show and it can always be closed.
 - **A failure says what failed.** The step that stopped shows !, the dialog
   says in plain words what happened and whether the clone changed, shows
   what git said, and offers **Try again**, which checks afresh and installs

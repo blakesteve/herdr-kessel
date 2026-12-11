@@ -171,8 +171,9 @@ function updateCard(w, p, on) {
  * @param {Palette} p
  * @param {Fonts} f
  * @param {(id: string, cx: Cx) => void} onButton
+ * @param {number} [room] the height the window gives it, in mod px: the header gives way when it's short
  */
-export function updateDialog(w, p, f, onButton) {
+export function updateDialog(w, p, f, onButton, room = UPDATE.height) {
   const U = UPDATE;
   const buttons = w.buttons.map((b, i) => {
     const main = isMainButton(w.buttons, i);
@@ -201,7 +202,7 @@ export function updateDialog(w, p, f, onButton) {
       .when(w.more > 0, (r) => r.child(div().h(30).flex().items_center().text_size(12.5).text_color(p.muted).child(`and ${w.more} more`)))));
   return v_flex().id("kessel-update").size_full().rounded(22).border(1).border_color(p.edge).bg(p.cardSolid).overflow_hidden()
     .font_family(f.ui).text_color(p.ink)
-    .child(updateHero(w, p, f))
+    .child(updateHero(w, p, f, room))
     .child(body)
     .child(h_flex().flex_none().w_full().px(U.pad).pt(14).pb(U.pad).gap(10).items_center()
       .child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(p.muted).child(w.foot))
@@ -234,11 +235,11 @@ export const LANDED_EASE = /** @type {const} */ ({ duration: 700, easing: "ease-
  * under the text is a card's full glass or more, laid from the bottom edge
  * so it follows the header as it grows; the text reads as well as on a card.
  * When the run lands, the thin veil lifts and the scene brightens.
- * @param {DialogWords} w @param {Palette} p @param {Fonts} f
+ * @param {DialogWords} w @param {Palette} p @param {Fonts} f @param {number} room
  */
-function updateHero(w, p, f) {
+function updateHero(w, p, f, room) {
   const U = UPDATE;
-  const h = heroHeight(w.kind);
+  const h = heroHeight(w.kind, room);
   // The maw sits at a third of the clear room above the text's veil, and right of center, clear of the versions.
   const mawY = Math.max(56, Math.round((h - U.heroText - VEIL_RAMP) / 2) + 8);
   const scene = div().id("update-hero-scene").absolute()
