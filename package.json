@@ -6,7 +6,9 @@
   "license": "MIT",
   "scripts": {
     "test": "node --test 'test/*.test.mjs'",
+    "coverage": "node --import ./test/coverage/stub-herdr.mjs --test --experimental-test-coverage --test-coverage-include='mod/*.js' --test-coverage-include='hook/*.mjs' --test-coverage-lines=73 --test-coverage-branches=94 --test-coverage-functions=68 'test/*.test.mjs' 'test/coverage/*.test.mjs'",
     "check": "herdr-app check ~/.config/herdr-app/mods/kessel",
-    "typecheck": "npx --yes -p typescript@5.6.3 tsc -p ~/.config/herdr-app/mods/kessel/jsconfig.json"
+    "typecheck": "npx --yes -p typescript@5.6.3 tsc -p ~/.config/herdr-app/mods/kessel/jsconfig.json",
+    "typecheck:ci": "npx --yes -p typescript@5.6.3 tsc -p jsconfig.ci.json"
   }
 }

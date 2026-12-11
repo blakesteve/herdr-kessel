@@ -10,7 +10,8 @@
 | Four illustrated space scenes drawn in code behind the toast and overlay glass, one per handoff, text at 4.5:1 or better; a palette switch for plain glass | Merged in #4 |
 | Waits between commands: a `⏸ Wait:` line becomes a highlighted break; ↵ and Copy all stop at it; the toast says what it waits on | Merged in #5 |
 | scruffyherdr's Run report (`[herdr-kit] ▶ Run`) no longer clears a handoff as if it were a reply | Merged in #5 |
-| scruffyherdr's rail opens a Claude's Run cards in kessel (⤢ kessel, scruffyherdr v0.1.64): ran-clean cards ticked, failures with their exit code, commands hidden in share mode | On `bb/run-cards` |
+| scruffyherdr's rail opens a Claude's Run cards in kessel (⤢ kessel, scruffyherdr v0.1.64): ran-clean cards ticked, failures with their exit code, commands hidden in share mode | Merged in #6 |
+| Honest coverage of every `mod/` and `hook/` file with a floor, the views' decisions moved into tested pure modules, and CI on every pull request | On `bb/test-coverage` |
 | A toast when an agent ends its turn on a question, not only on a handoff | Proposed, not briefed |
 | Releases or tags, so the updater can show a version rather than a commit count | Open: the updater compares the clone with `origin/main` until tags exist |
-| Linux and Windows: the hook and the mod are plain Node and JS, but only macOS is checked, and the reduced-motion read is macOS only | Open |
+| Linux and Windows: the hook and the mod are plain Node and JS; the tests run on Linux in CI, but the mod is only tried in Herdr on macOS, and the reduced-motion read is macOS only | Open |

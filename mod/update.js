@@ -266,3 +266,119 @@ export function dialogWords({ check: c, installing = false, installed = null, ho
   }
   return { ...base, title: "No new shipments", lines: [], buttons: [{ id: "close", label: "Close" }] };
 }
+
+// What updater.js reads and writes, decided here -----------------------------
+
+/** Shared state: the latest check, whether checks are off, the update the card was dismissed for. */
+export const KEYS = {
+  checked: "kessel.update", off: "kessel.updates", dismissed: "kessel.update.dismissed",
+  /** An install under way (its target), and how the last one ended, for any dialog open or reopened. */
+  installing: "kessel.update.installing", installed: "kessel.update.installed",
+};
+
+/** How long a finished install's result still shows in a dialog opened later. */
+export const INSTALLED_SHOWN_MS = 3600 * 1000;
+
+/** The result when another install holds the lock. @type {Installed} */
+export const LOCKED = { kind: "failed", reason: "another update is already running.", unchanged: true };
+
+/** The result when git stops before install() returns. @type {Installed} */
+export const STOPPED = { kind: "failed", reason: "git stopped before it finished.", unchanged: false };
+
+/** Whether update checks are on: on unless turned off. @param {unknown} v shared(KEYS.off) */
+export function checksOnFrom(v) {
+  return v !== "off";
+}
+
+/** The value that turns checks on or off. @param {boolean} on */
+export function checksValue(on) {
+  return on ? null : "off";
+}
+
+/**
+ * A stored check (shared state or the cache file), when it's well formed, else null.
+ * @param {unknown} v
+ * @returns {{ at: number, result: Check } | null}
+ */
+export function validChecked(v) {
+  const c = /** @type {any} */ (v);
+  return c && typeof c === "object" && Number.isFinite(c.at) && c.result?.kind ? c : null;
+}
+
+/** The cache file's check, or null when it's missing, not JSON or not a check. @param {string | null} text */
+export function parseCache(text) {
+  try {
+    return validChecked(JSON.parse(text ?? "null"));
+  } catch {
+    return null;
+  }
+}
+
+/** What identifies the waiting update, so dismissing its card lasts until a newer one. @param {Check | null} c */
+export function updateKey(c) {
+  if (!c) return "";
+  return c.kind === "ready" ? c.target : c.kind === "refused" ? `${c.reason}:${c.branch}:${c.ahead}:${c.behind}` : "";
+}
+
+/** Whether the card was dismissed for this update. @param {unknown} stored shared(KEYS.dismissed) @param {Check | null} c */
+export function cardDismissedFrom(stored, c) {
+  return stored === updateKey(c);
+}
+
+/**
+ * The toast's update card for now: its words, or null while checks are off,
+ * the card was put away for this update, or no update waits.
+ * @param {Check | null} c @param {boolean} on @param {unknown} dismissedKey
+ */
+export function updateCardFor(c, on, dismissedKey) {
+  return on && !cardDismissedFrom(dismissedKey, c) ? cardWords(c) : null;
+}
+
+/**
+ * Whether the shared answer should be brought in line with the clone, without
+ * the network: only with checks on, after a real check that reached GitHub.
+ * @param {boolean} on @param {{ result: Check } | null} last
+ */
+export function wantsLocalRefresh(on, last) {
+  return on && Boolean(last) && last.result.kind !== "offline";
+}
+
+/** Whether a fresh local answer differs from the shared one. @param {Check} now @param {Check} was */
+export function changedCheck(now, was) {
+  return JSON.stringify(now) !== JSON.stringify(was);
+}
+
+/**
+ * The install under way (its target), and how the last one ended while it's
+ * recent, from shared state.
+ * @param {unknown} running shared(KEYS.installing) @param {unknown} ended shared(KEYS.installed) @param {number} now
+ * @returns {{ running: string | null, ended: Installed | null }}
+ */
+export function installStateOf(running, ended, now) {
+  const e = /** @type {any} */ (ended);
+  return {
+    running: typeof running === "string" ? running : null,
+    ended: e && Number.isFinite(e.at) && now - e.at < INSTALLED_SHOWN_MS ? /** @type {Installed} */ (e.result) : null,
+  };
+}
+
+// The update dialog's size, from what it says --------------------------------
+
+/** The update dialog's measures, in px. */
+export const UPDATE = { width: 520, pad: 24, title: 30, gap: 16, line: 20, lineGap: 6, label: 16, labelGap: 8, change: 24, buttons: 40 };
+
+/** The update dialog's size in px for `w`: its width, and a height that fits what it says.
+ * @param {DialogWords} w */
+export function updateDialogSize(w) {
+  const U = UPDATE;
+  const textW = U.width - 2 * U.pad;
+  const lines = w.lines.reduce((n, l) => n + Math.max(1, Math.ceil((l.length * 7.7) / textW)), 0);
+  const lineGaps = Math.max(0, w.lines.length - 1) * U.lineGap;
+  const changes = w.changes.length ? U.label + U.labelGap + w.changes.length * U.change + (w.more ? U.change : 0) + U.gap : 0;
+  return { width: U.width, height: U.pad + U.title + U.gap + lines * U.line + lineGaps + U.gap + changes + U.buttons + U.pad + 12 };
+}
+
+/** Whether a dialog button is the main one: the last, unless it only closes. @param {Button[]} buttons @param {number} i */
+export function isMainButton(buttons, i) {
+  return i === buttons.length - 1 && buttons[i].id !== "close";
+}
