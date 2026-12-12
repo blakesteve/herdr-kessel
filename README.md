@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/blakesteve/herdr-kessel/main/docs/assets/kessel-logo-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/blakesteve/herdr-kessel/main/docs/assets/kessel-logo-light.png">
+    <img src="https://raw.githubusercontent.com/blakesteve/herdr-kessel/main/docs/assets/kessel-logo-light.png" alt="kessel: a K whose stem is split by a ringed planet, with a cyan streak and an orange swoosh" width="160">
+  </picture>
+</p>
+
 # kessel
 
 Every handoff an agent makes is a delivery. kessel is a Herdr
@@ -203,6 +211,22 @@ and other languages don't.
   one counted. kessel allows 70 px a notification, Herdr's own one-line card:
   a notification whose body wraps to more lines can still cover the toast's
   bottom edge. The toast can't be dragged; kessel places it.
+- **Each handoff wears its space's logo.** The tile beside a handoff is the
+  repo's own icon when it has one, the one herdr-scruffy's spaces list shows
+  in the sidebar, and a colored letter otherwise. kessel looks for it the way
+  herdr-scruffy does, in the same order: the file the `space_icons` map in
+  `~/.config/herdr-kit/config.json` names for the repo; then `favicon.svg`,
+  `favicon.png`, `favicon.ico`, `icon.svg` and `apple-touch-icon.png` in
+  `public/`, `static/`, `app/`, `src/app/`, `web/` or the repo's root; then the
+  best match among the files git tracks, skipping `docs/`, tests, `dist/`,
+  `node_modules/` and the like. It copies the find into Herdr's home under the
+  same name herdr-scruffy uses (`favicons/<hash>-<mtime>`), so a copy either
+  made is the other's. The watcher looks at most every five minutes a folder,
+  never while drawing; `"favicons": false` in that config turns logos off in
+  both. Without herdr-scruffy it looks the same way, with logos on. A logo kept
+  in `docs/` isn't found: name it in a `space_icons` map, a JSON file such as
+  `{"~/code/site": "~/code/site/docs/assets/logo.png"}`. kessel's own
+  handoffs wear kessel's mark.
 - **Copy all** joins the commands with ` && `, so they run in order and stop at
   the first failure. A heredoc's closing word must stand alone on its line, so
   after a command with a heredoc the `&&` goes at the end of its `<<` line and
@@ -391,6 +415,7 @@ npm test                           # node --test: every test, no dependencies
 npm run coverage                   # the tests again, with coverage of every mod/ and hook/ file, and its floor
 node scripts/make-scenes.mjs       # redraw mod/scenes/*.svg from code
 node scripts/make-art.mjs          # redraw mod/art/*.svg (the step ring and the four layers of hyperspace streaks) from code
+swift scripts/make-social-preview.swift  # macOS: redraw docs/assets/social-preview.png, the repo's 1280x640 social preview
 npm run typecheck                  # tsc over the whole mod, against Herdr's own .d.ts files
 npm run typecheck:ci               # tsc over the mod's pure modules only, as CI runs it
 npm run check                      # herdr-app check on the installed mod
