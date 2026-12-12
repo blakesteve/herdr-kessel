@@ -220,11 +220,13 @@ date with `origin/main`. It does that for you, and only when you say so.
 - **It tells you.** When `origin/main` has commits your clone doesn't, a slim
   card sits on top of the toast stack: **New shipment at the spaceport**. ×
   puts it away until a newer update arrives (or, for one it can't install,
-  until your clone's standing changes). Between fetches it follows your clone
-  locally: every 10 seconds the watcher looks at the clone's `HEAD` and its
-  fetched `origin/main`, and when either moves (a pull by hand, a branch
-  switch) it checks again without the network, so the card and the strip's
-  button follow within about that.
+  until your clone's standing changes). Between those checks it follows your
+  clone: every 10 seconds the watcher looks at the clone's `HEAD` and its
+  fetched `origin/main`. When `HEAD` moves (a branch switch, a pull, a
+  commit), it checks GitHub again at once, at most once a minute, so a PR
+  merged there shows on the card and the strip's button within about 10
+  seconds of a `git switch main`, plus the fetch. When only `origin/main`
+  moves (a fetch by anyone), it rereads the clone without the network.
 - **You choose.** Click the card, kessel's **⬆ kessel** button on
   herdr-scruffy's strip (below), or run **Kessel: check for an update** to
   see what's new: the changes waiting, one line each with their PR number,
@@ -243,13 +245,24 @@ date with `origin/main`. It does that for you, and only when you say so.
   next step's name brightens. One that needs Herdr restarted shows ↻ with
   **Restart Herdr**. Each step stays on screen a moment at least (under a
   second), so an install that takes a quarter second still reads as a run.
-- **It feels like the jump.** A nebula drifts slowly behind the whole
-  dialog, under glass. While the jump runs, the stars stretch into streaks
-  out of the maw, quickening; as it lands they snap back to points with a
-  brief flash, the veil over the scene lifts, the last ✓ lands with it, and
-  the run is made: "Run made in 2.1 s, under twelve parsecs." Between
-  states the body crossfades and rises a few px; a failure's ! shakes once
-  and git's words slide open. With reduced motion on, nothing moves: each
+- **It feels like travel.** A nebula drifts slowly behind the whole
+  dialog, under glass. The jump takes about a second and a half
+  (`mod/motion.js` TRAVEL):
+  - **Departure** (about 0.4 s): the maw grows and slides out of the header
+    past you, and the stars set off from a vanishing point.
+  - **Hyperspace** (about 0.7 s): four layers of streaks, far to near, each
+    set off a moment after the last and quickening. The far ones are short,
+    thin and dim; the near ones long, thick and bright.
+  - **Arrival** (about 0.35 s): the streaks rush on out and fade as another
+    of kessel's scenes eases in from the vanishing point. The target commit
+    picks it, so an update always lands at the same port, and never back at
+    the maw.
+
+  Then a brief flash, the veil over the scene lifts, the last ✓ lands, and
+  the run is made over the new scene: "Run made in 2.1 s, under twelve
+  parsecs." Between states the body crossfades and rises a few px; a
+  failure's ! shakes once and git's words slide open. With reduced motion
+  on, nothing moves or streaks: the maw crossfades to the new scene, each
   state shows as it ends, and the steps still show in turn.
 - **It keeps going.** Closing the dialog doesn't stop an install. A dialog
   opened again, or reloaded by the install itself (Herdr reloads kessel when
@@ -377,7 +390,7 @@ herdr-scruffy, kessel writes none of these keys.
 npm test                           # node --test: every test, no dependencies
 npm run coverage                   # the tests again, with coverage of every mod/ and hook/ file, and its floor
 node scripts/make-scenes.mjs       # redraw mod/scenes/*.svg from code
-node scripts/make-art.mjs          # redraw mod/art/*.svg (the step ring and the hyperspace streaks) from code
+node scripts/make-art.mjs          # redraw mod/art/*.svg (the step ring and the four layers of hyperspace streaks) from code
 npm run typecheck                  # tsc over the whole mod, against Herdr's own .d.ts files
 npm run typecheck:ci               # tsc over the mod's pure modules only, as CI runs it
 npm run check                      # herdr-app check on the installed mod

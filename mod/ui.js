@@ -12,7 +12,9 @@ import {
 } from "./view.js";
 import { alpha, tileFor } from "./look.js";
 import { UPDATE, heroHeight, isMainButton } from "./update.js";
-import { DRIFT, EASES, SHAKE_EASE, SPIN_MS, bodyKey, outputHeight } from "./motion.js";
+import {
+  DEPARTURE, DRIFT, EASES, SHAKE_EASE, SPIN_MS, STREAKS, VANISH_X, bodyKey, destination, mawLook, outputHeight, portLook, scaleAbout, streakLook,
+} from "./motion.js";
 
 /** @typedef {import("./update.js").DialogWords} DialogWords */
 /** @typedef {import("./update.js").StepView} StepView */
@@ -167,7 +169,7 @@ function updateCard(w, p, on) {
 
 
 /** The dialog's motion at rest: what a dialog drawn without a moment shows. */
-const STILL = /** @type {Moment} */ ({ entering: false, shake: 0, flash: false, jump: "rest" });
+const STILL = /** @type {Moment} */ ({ entering: false, shake: 0, flash: false, travel: "dock", port: destination(null) });
 
 /** @typedef {ReturnType<typeof import("./motion.js").momentOf>} Moment */
 
@@ -241,8 +243,8 @@ function heading(text, p) {
   return div().text_size(11).font_weight(600).text_color(p.muted).child(text);
 }
 
-/** The scene the update dialog's header shows, and the one behind its body. */
-export const UPDATE_SCENE = "maw";
+/** The scene the update dialog's header shows until a run leaves it, and the one behind its body. */
+export const UPDATE_SCENE = DEPARTURE;
 export const BODY_SCENE = "nebula";
 
 /** The update dialog header's scene, drawn this big so the maw (its ring and black hole, at about 65%, 42% of it) fills the header. */
@@ -250,8 +252,6 @@ const HERO_SCENE_PX = 680;
 const MAW = { x: 0.65, y: 0.42 };
 /** The ramp from the glass under the header's text up to the clear scene, in px. */
 const VEIL_RAMP = 36;
-/** The hyperspace streak layers: their size stretched and at rest, in px, and the far layer's slower stretch. */
-const JUMP = { near: 920, far: 660, rest: 24, farSlower: 1.25 };
 
 /**
  * The update dialog's header: the maw, one of kessel's scenes, under a thin
@@ -261,9 +261,13 @@ const JUMP = { near: 920, far: 660, rest: 24, farSlower: 1.25 };
  * under the text is a card's full glass or more, laid from the bottom edge
  * so it follows the header as it grows; the text reads as well as on a card.
  *
- * The jump: while it runs, two layers of streaks grow out of the maw, the
- * far one slower, so the stars stretch past you; they snap back to points
- * as it lands, with a brief flash, and the thin veil lifts.
+ * The jump travels (motion.js TRAVEL): the maw grows and slides out past
+ * you from the vanishing point as four layers of streaks, far to near, set
+ * off from it one after another and quicken; on the arrival they rush on
+ * out and fade as the port, another of kessel's scenes picked by the
+ * target commit, eases in from the vanishing point. A brief flash as it
+ * lands, and the thin veil lifts. With reduced motion the maw only fades
+ * to the port.
  * @param {DialogWords} w @param {Palette} p @param {Fonts} f @param {number} room @param {Moment} m
  */
 function updateHero(w, p, f, room, m) {
@@ -272,39 +276,63 @@ function updateHero(w, p, f, room, m) {
   // The maw sits at a third of the clear room above the text's veil, and right of center, clear of the versions.
   const mawY = Math.max(56, Math.round((h - U.heroText - VEIL_RAMP) / 2) + 8);
   const mawX = Math.round(U.width * 0.78);
-  const scene = div().id("update-hero-scene").absolute()
-    .left(mawX - Math.round(HERO_SCENE_PX * MAW.x)).top(mawY - Math.round(HERO_SCENE_PX * MAW.y))
-    .child(image(`mods/kessel/scenes/${UPDATE_SCENE}.svg`).w(HERO_SCENE_PX).h(HERO_SCENE_PX));
+  const vp = { x: Math.round(U.width * VANISH_X), y: mawY };
+  const maw = mawLook(m.travel, MOTION.on);
+  const mawBox = scaleAbout({ left: mawX - Math.round(HERO_SCENE_PX * MAW.x), top: mawY - Math.round(HERO_SCENE_PX * MAW.y), size: HERO_SCENE_PX }, vp, maw.scale);
+  const port = portLook(m.travel, MOTION.on);
+  const portBox = scaleAbout({ left: Math.round((U.width - HERO_SCENE_PX) / 2), top: Math.round((h - HERO_SCENE_PX) / 2), size: HERO_SCENE_PX }, vp, port.scale);
   const lift = div().id("update-hero-veil").absolute().inset_0().bg(alpha(p.cardSolid, VEIL_TOP)).opacity(w.kind === "done" ? 0.15 : 1);
   const flash = div().id("update-hero-flash").absolute().inset_0().bg("#ffffff").opacity(m.flash ? 0.22 : 0);
   return grow(div().id("update-hero").relative().flex_none().w_full().h(h).overflow_hidden(), "height", EASES.hero)
-    .child(grow(scene, "top", EASES.hero))
-    .when(MOTION.on, (el) => el
-      .child(streaks("far", mawX, mawY, m.jump))
-      .child(streaks("near", mawX, mawY, m.jump)))
+    .child(sceneLayer("update-hero-scene", UPDATE_SCENE, mawBox, maw))
+    .child(sceneLayer("update-hero-port", m.port, portBox, port))
+    .when(MOTION.on, (el) => el.children(STREAKS.map((_, i) => streakLayer(i, vp, m.travel))))
     .child(grow(flash, "opacity", EASES.snap))
     .child(grow(lift, "opacity", EASES.land))
     .children(heroVeil(U.heroText, VEIL_RAMP).map((b) => div().absolute().left(0).right(0).bottom(b.bottom).h(b.h).bg(alpha(p.cardSolid, b.alpha))))
     .child(heroText(w, p, f));
 }
 
+/** The properties a header layer eases as it moves. */
+const MOVES = /** @type {const} */ (["width", "height", "left", "top", "opacity"]);
+
 /**
- * One hyperspace layer, centered on the maw: points at rest, streaks when
- * stretched. It grows in with the stretch's ease-in, so it quickens, and
- * snaps back with the snap's.
- * @param {"near" | "far"} layer @param {number} x @param {number} y @param {"stretch" | "rest"} jump
+ * `el` easing each of MOVES by `ease`, its opacity by `fade` when given;
+ * none when null. Reduced motion's crossfade comes through here too, so it
+ * isn't tied to MOTION.on.
+ * @template {import("gpui-kit").Element} E
+ * @param {E} el @param {import("./motion.js").Ease | null} ease @param {import("./motion.js").Ease | null} [fade]
+ * @returns {E}
  */
-function streaks(layer, x, y, jump) {
-  const size = jump === "stretch" ? JUMP[layer] : JUMP.rest;
-  const ease = jump === "stretch"
-    ? { ...EASES.stretch, duration: Math.round(EASES.stretch.duration * (layer === "far" ? JUMP.farSlower : 1)) }
-    : EASES.snap;
-  /** @param {any} el @param {"opacity" | "width" | "height" | "left" | "top"} prop */
-  const t = (el, prop) => el.transition(prop, ease);
-  let el = div().id(`update-jump-${layer}`).absolute().left(x - size / 2).top(y - size / 2).w(size).h(size).opacity(jump === "stretch" ? 1 : 0)
-    .child(image(`mods/kessel/art/jump-${layer}.svg`).size_full());
-  for (const prop of /** @type {const} */ (["width", "height", "left", "top", "opacity"])) el = t(el, prop);
-  return el;
+function moving(el, ease, fade = ease) {
+  let out = /** @type {any} */ (el);
+  for (const prop of MOVES) {
+    const e = prop === "opacity" ? fade : ease;
+    if (e) out = out.transition(prop, e);
+  }
+  return out;
+}
+
+/**
+ * One of the header's scenes, the maw or the port, at its box and opacity
+ * on the trip (motion.js mawLook, portLook).
+ * @param {string} id @param {string} scene @param {{ left: number, top: number, size: number }} box @param {import("./motion.js").SceneLook} look
+ */
+function sceneLayer(id, scene, box, look) {
+  return moving(div().id(id).absolute().left(box.left).top(box.top).w(box.size).h(box.size).opacity(look.opacity)
+    .child(image(`mods/kessel/scenes/${scene}.svg`).size_full()), look.ease);
+}
+
+/**
+ * Streak layer `i`, centered on the vanishing point, at its size and
+ * brightness on the trip (motion.js streakLook).
+ * @param {number} i @param {{ x: number, y: number }} vp @param {import("./motion.js").Travel} travel
+ */
+function streakLayer(i, vp, travel) {
+  const look = streakLook(i, travel, true);
+  return moving(div().id(`update-${STREAKS[i].art}`).absolute().left(vp.x - Math.round(look.size / 2)).top(vp.y - Math.round(look.size / 2))
+    .w(look.size).h(look.size).opacity(look.opacity)
+    .child(image(`mods/kessel/art/${STREAKS[i].art}.svg`).size_full()), look.ease, look.fade);
 }
 
 /** `el` easing `prop` by `ease`, unless motion is off. @template {import("gpui-kit").Element} E @param {E} el @param {"opacity" | "height" | "width" | "top" | "left"} prop @param {{ duration: number, easing: "linear" | "ease-in" | "ease-out" | "ease-in-out", delay?: number }} ease @returns {E} */

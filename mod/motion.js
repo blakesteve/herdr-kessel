@@ -22,8 +22,16 @@
 /** The install's steps, in order. */
 const ORDER = /** @type {const} */ (["fetch", "jump", "reload"]);
 
-/** How long each step stays on screen at least, in ms. The jump's is the hyperspace stretch's. */
-export const DWELL = { fetch: 700, jump: 950, reload: 450 };
+/**
+ * The jump's three beats, in ms: the departure (the maw streaks away as the
+ * stars stretch), hyperspace (the streaks pass), and the arrival (the
+ * streaks rush out and the new scene eases in). The jump step shows the
+ * first two; the reload step, the arrival.
+ */
+export const TRAVEL = { depart: 400, hyper: 700, arrive: 350 };
+
+/** How long each step stays on screen at least, in ms. The jump's is its departure and hyperspace. */
+export const DWELL = { fetch: 700, jump: TRAVEL.depart + TRAVEL.hyper, reload: 450 };
 
 /** How long a new state's first frame lasts, drawn where its motion starts, before it eases to where it ends. */
 export const ENTER_MS = 40;
@@ -43,10 +51,10 @@ export const EASES = /** @type {const} */ ({
   body: { duration: 200, easing: "ease-out" },
   /** The header easing between heights, and the scene with it. */
   hero: { duration: 280, easing: "ease-in-out" },
-  /** Hyperspace: the streaks stretching out from the maw, quickening. */
-  stretch: { duration: 850, easing: "ease-in" },
-  /** The streaks snapping back to points as the jump lands. */
+  /** A layer put back out of sight, unseen: a streak layer or a port going back to where it waits. */
   snap: { duration: 200, easing: "ease-out" },
+  /** Reduced motion's whole jump: the old scene fading to the new one. */
+  crossfade: { duration: 400, easing: "ease-in-out" },
   /** The veil lifting as the run lands, with the last ✓: one beat. */
   land: { duration: 600, easing: "ease-out" },
   /** Git's words sliding open under a failure. */
@@ -131,14 +139,131 @@ export function runTook(timeline, now) {
   return shown.since - timeline[0].at;
 }
 
+/** @typedef {"dock" | "jump" | "arrive"} Travel */
+
 /**
- * The hyperspace layer's state: stretched while the jump shows, at rest
- * otherwise (it snaps back as the jump lands).
- * @param {{ step: Step, end: string | null } | null} shown
- * @returns {"stretch" | "rest"}
+ * Where the run is on its trip: docked at the maw (before the jump, or a
+ * run that failed or never went), jumping (departure and hyperspace, while
+ * the jump step shows), or arrived (from the reload step on, and a Landed
+ * dialog opened after).
+ * @param {{ step: Step, end: string | null } | null} shown @param {string} kind DialogWords.kind
+ * @returns {Travel}
  */
-export function jumpState(shown) {
-  return shown && !shown.end && shown.step === "jump" ? "stretch" : "rest";
+export function travelState(shown, kind) {
+  if (shown && !shown.end) return shown.step === "jump" ? "jump" : shown.step === "reload" ? "arrive" : "dock";
+  return shown?.end === "done" || (!shown && kind === "done") ? "arrive" : "dock";
+}
+
+/** The scene the run leaves from: the header's maw. */
+export const DEPARTURE = "maw";
+/** The scenes a run can land at: kessel's scenes but the maw it left and hyperspace itself. */
+export const PORTS = /** @type {const} */ (["nebula", "asteroids"]);
+
+/**
+ * Where a run to `target` lands: the commit's hash picks the port, so the
+ * same update always lands at the same one, and the next most likely
+ * somewhere else. Never the maw.
+ * @param {string | null | undefined} target a commit, short or full
+ */
+export function destination(target) {
+  const n = parseInt(String(target ?? "").slice(0, 7), 16);
+  return PORTS[Number.isFinite(n) ? n % PORTS.length : 0];
+}
+
+/** Where the streaks come from, as a share of the header's width; at the maw's height. */
+export const VANISH_X = 0.4;
+
+/**
+ * The streak layers, far to near: each an art file, how big it grows (px)
+ * and how bright, and how long after the jump starts it sets off, so the
+ * layers overlap in time like stars at different depths. The far ones are
+ * short, thin and dim; the near ones long, thick and bright (make-art.mjs).
+ */
+export const STREAKS = /** @type {const} */ ([
+  { art: "jump-far", size: 460, alpha: 0.6, delay: 0 },
+  { art: "jump-mid", size: 760, alpha: 0.8, delay: 110 },
+  { art: "jump-near", size: 1100, alpha: 0.95, delay: 220 },
+  { art: "jump-close", size: 1600, alpha: 1, delay: 330 },
+]);
+/** A streak layer's size while it waits: points, out of sight. */
+export const STREAK_REST = 24;
+/** How much further each layer grows as it rushes out on the arrival. */
+export const STREAK_OUT = 1.6;
+/** How big the maw grows as it streaks away past you. */
+export const MAW_AWAY = 2.6;
+/** How small the port starts, at the vanishing point, before it eases in. */
+export const PORT_FAR = 0.15;
+
+/**
+ * @typedef {{ duration: number, easing: "linear" | "ease-in" | "ease-out" | "ease-in-out", delay?: number }} Ease
+ * @typedef {{ size: number, opacity: number, ease: Ease | null, fade: Ease | null }} LayerLook
+ * @typedef {{ scale: number, opacity: number, ease: Ease | null }} SceneLook
+ */
+
+/** How fast a streak layer brightens as it sets off: quicker than it grows, so the stars are there as the maw leaves. */
+export const STREAK_FADE_MS = 240;
+
+/**
+ * Streak layer `i` on the trip: points while docked; while jumping it grows
+ * from the vanishing point to its size, quickening (ease-in), set off by
+ * its delay and arriving as hyperspace ends, and brightens quickly as it
+ * sets off (`fade`, for its opacity); on the arrival it keeps going, past
+ * you, and fades. It never shrinks back while seen. None with reduced
+ * motion.
+ * @param {number} i @param {Travel} travel @param {boolean} motion
+ * @returns {LayerLook}
+ */
+export function streakLook(i, travel, motion) {
+  const L = STREAKS[i];
+  if (!motion || travel === "dock") return { size: STREAK_REST, opacity: 0, ease: motion ? EASES.snap : null, fade: motion ? EASES.snap : null };
+  if (travel === "jump") {
+    return {
+      size: L.size, opacity: L.alpha,
+      ease: { duration: DWELL.jump - L.delay, easing: "ease-in", delay: L.delay },
+      fade: { duration: STREAK_FADE_MS, easing: "ease-out", delay: L.delay },
+    };
+  }
+  const out = /** @type {Ease} */ ({ duration: TRAVEL.arrive, easing: "ease-out" });
+  return { size: Math.round(L.size * STREAK_OUT), opacity: 0, ease: out, fade: out };
+}
+
+/**
+ * The maw on the trip: there while docked; on the departure it grows and
+ * slides out past you from the vanishing point as it fades, gone for
+ * hyperspace and after. With reduced motion it stays until the arrival,
+ * then fades as the port fades in. Every state names its ease, even one
+ * that doesn't change: Herdr eases only a property it already follows, so a
+ * transition first named as the value changes would jump.
+ * @param {Travel} travel @param {boolean} motion
+ * @returns {SceneLook}
+ */
+export function mawLook(travel, motion) {
+  if (travel === "dock") return { scale: 1, opacity: 1, ease: motion ? EASES.hero : EASES.crossfade };
+  if (!motion) return { scale: 1, opacity: travel === "jump" ? 1 : 0, ease: EASES.crossfade };
+  return { scale: MAW_AWAY, opacity: 0, ease: { duration: TRAVEL.depart, easing: "ease-in" } };
+}
+
+/**
+ * The port on the trip: waiting small and clear at the vanishing point
+ * until the arrival, then easing in to full size. With reduced motion it
+ * only fades in, as the maw fades out. Its ease is named in every state
+ * (see mawLook).
+ * @param {Travel} travel @param {boolean} motion
+ * @returns {SceneLook}
+ */
+export function portLook(travel, motion) {
+  if (travel !== "arrive") return { scale: motion ? PORT_FAR : 1, opacity: 0, ease: motion ? EASES.snap : EASES.crossfade };
+  return { scale: 1, opacity: 1, ease: motion ? { duration: TRAVEL.arrive, easing: "ease-out" } : EASES.crossfade };
+}
+
+/**
+ * A box scaled by `s` about the point `vp`: what stays put is the vanishing
+ * point, so a scene grown past 1 slides out away from it, and one under 1
+ * draws in toward it.
+ * @param {{ left: number, top: number, size: number }} box @param {{ x: number, y: number }} vp @param {number} s
+ */
+export function scaleAbout(box, vp, s) {
+  return { left: Math.round(vp.x + (box.left - vp.x) * s), top: Math.round(vp.y + (box.top - vp.y) * s), size: Math.round(box.size * s) };
 }
 
 /**
@@ -158,16 +283,6 @@ export function bodyKey(kind) {
  */
 export function entering(changedAt, now, motion) {
   return motion && now - changedAt < ENTER_MS;
-}
-
-/**
- * Whether the clone's HEAD or its fetched origin/main moved since the last
- * look (a pull or branch switch by hand), so the local check runs at once.
- * The first look only sets the mark.
- * @param {string | null} before @param {string | null} now
- */
-export function headsMoved(before, now) {
-  return before != null && now != null && before !== now;
 }
 
 /** The ! circle's one shake as an install fails: where it sits, from when. */
@@ -201,18 +316,36 @@ export function bodyBeats(key, motion) {
 }
 
 /**
- * Everything the dialog's motion needs at `now`, from the moments it keeps.
- * @param {{ bodyAt: number, landedAt: number, jump: "stretch" | "rest", key: string }} s
- * @param {number} now @param {boolean} motion
- * @returns {{ entering: boolean, shake: number, flash: boolean, jump: "stretch" | "rest" }}
+ * When the arrival began, from what the run shows: the reload step's start
+ * while it shows, else 0 (none under way, or long done).
+ * @param {{ step: Step, end: string | null, since: number } | null} shown
  */
-export function momentOf({ bodyAt, landedAt, jump, key }, now, motion) {
+export function arrivedAt(shown) {
+  return shown && !shown.end && shown.step === "reload" ? shown.since : 0;
+}
+
+/**
+ * Everything the dialog's motion needs at `now`, from the moments it keeps.
+ * `arriveAt` is when the arrival began (arrivedAt); `target`, the commit the
+ * run goes to, which picks the port.
+ * @param {{ bodyAt: number, landedAt: number, travel: Travel, key: string, arriveAt?: number, target?: string | null }} s
+ * @param {number} now @param {boolean} motion
+ * @returns {{ entering: boolean, shake: number, flash: boolean, travel: Travel, port: string }}
+ */
+export function momentOf({ bodyAt, landedAt, travel, key, arriveAt = 0, target = null }, now, motion) {
+  const first = entering(bodyAt, now, motion);
+  // A dialog drawn for the first time mid-trip (Herdr reloaded kessel) starts a beat back, so the trip plays rather than appears:
+  // docked for a jump; for an arrival still under way, in hyperspace, so the streaks rush out and the port eases in.
+  /** @type {Travel} */
+  let shown = travel;
+  if (first && travel === "jump") shown = "dock";
+  else if (first && travel === "arrive" && arriveAt > 0 && now - arriveAt < TRAVEL.arrive) shown = "jump";
   return {
-    entering: entering(bodyAt, now, motion),
+    entering: first,
     shake: key === "failed" ? shakeOffset(now - bodyAt, motion) : 0,
     flash: motion && landedAt > 0 && now >= landedAt && now - landedAt < FLASH_MS,
-    // A layer drawn for the first time (a reloaded dialog) starts at rest, so it stretches rather than appears.
-    jump: motion && !entering(bodyAt, now, motion) ? jump : "rest",
+    travel: shown,
+    port: destination(target),
   };
 }
 
