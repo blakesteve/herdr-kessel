@@ -46,6 +46,7 @@ import {
 } from "./motion.js";
 import { MOTION, overlayCard, sharingCard, toastStack, updateDialog } from "./ui.js";
 import { BUTTONS_KEY, BUTTON_EVERY_MS, PRESS_KEY, buttonsStep, freshPress, listedAsAddon, stripButton } from "./strip.js";
+import { LOGOS_KEY, findLogo, logoSettings, logosDue, parseIconMap, sameLogos } from "./icons.js";
 import { KEYS, UPDATE, afterHeadsMove, buttonsKey, dialogWords, enterButton, updateCardFor, updateDialogSize } from "./update.js";
 import {
   checkIfDue, checksOn, dismissCard, forgetInstall, heads, installState, installUpdate, lastChecked, loadCache, refreshLocal, setChecks, updateKey,
@@ -68,6 +69,8 @@ const FLASH_MS = 1500;
 const UPDATE_TICK_MS = 30 * 60 * 1000;
 /** How often the watcher looks at the clone's HEAD and origin/main for a change made by hand. */
 const HEADS_EVERY_MS = 10 * 1000;
+/** How often the watcher looks for handoffs whose space logo is due (icons.js says which). */
+const LOGO_TICK_MS = 5 * 1000;
 
 /**
  * Reads the system's reduced-motion setting. Neither Herdr nor gpui-kit
@@ -348,6 +351,47 @@ export default class Kessel extends View {
     });
     // Agents' turns and dismissals arrive by render; the timer settles the toast between them.
     cx.timer.every(1500, () => this.sync());
+    // Each handoff's space logo (icons.js): looked for at most every LOGO_EVERY_MS per
+    // folder, never in render, and shared for the toast and overlay to draw in
+    // place of the letter tile. Nothing found, or any failure: the tile stays.
+    /** @type {Record<string, number>} folder -> when its logo was last looked for */
+    const logoAt = {};
+    /** @type {Record<string, string>} folder -> its cached logo */
+    const logos = {};
+    /** @type {string | null} the kit's logo settings at the last look */
+    let logoConfig = null;
+    /** @type {{ on: boolean, map: string | null }} the last kit settings that read */
+    let logoSet = { on: true, map: null };
+    let findingLogos = false;
+    cx.timer.every(LOGO_TICK_MS, (tcx) => {
+      if (findingLogos) return;
+      findingLogos = true;
+      tcx.spawn(async () => {
+        try {
+          // A config that doesn't read (saved mid-edit) keeps the last settings that did.
+          const set = logoSettings(await readTextFile(`${home()}/.config/herdr-kit/config.json`).catch(() => null), home()) ?? logoSet;
+          logoSet = set;
+          // Other settings: every folder is looked for again now, as the kit does.
+          if (JSON.stringify(set) !== logoConfig) {
+            for (const k of Object.keys(logoAt)) delete logoAt[k];
+            for (const k of Object.keys(logos)) delete logos[k];
+            logoConfig = JSON.stringify(set);
+          }
+          const due = set.on ? logosDue([...this.records.values()].map((h) => h.cwd), logoAt, Date.now()) : [];
+          if (due.length) {
+            const mapText = set.map ? await readTextFile(set.map).catch(() => null) : null;
+            const icons = set.map && mapText ? parseIconMap(mapText, set.map, home()) : {};
+            for (const cwd of due) {
+              logoAt[cwd] = Date.now();
+              const file = await findLogo(cwd, { exec: /** @type {any} */ (exec), appHome: appHome(), icons });
+              if (file) logos[cwd] = file;
+              else delete logos[cwd];
+            }
+          }
+          if (!sameLogos(shared(LOGOS_KEY), logos)) setShared(LOGOS_KEY, { ...logos });
+        } finally { findingLogos = false; }
+      });
+    });
     // Herdr's notifications: while the toast is open, and only then, ask how many show (place.js).
     cx.spawn(async () => { await readMotion(); });
     cx.timer.every(POLL.fast, (tcx) => this.placeTick(tcx));
@@ -943,6 +987,7 @@ export default class Kessel extends View {
       const fade = (/** @type {any} */ el) => (MOTION.on ? el.transition("opacity", MOVE_FADE) : el);
       return fade(div().id("kessel-toast-fade").size_full().flex().flex_col().justify_end().opacity(clear ? 0 : 1)).child(toastStack(list, update, progress, p, f, {
         scenes: scenesOn(),
+        logos: shared(LOGOS_KEY),
         undo,
         undoDismiss: () => undoDismiss(),
         openUpdate: () => openUpdate(),
@@ -970,6 +1015,7 @@ export default class Kessel extends View {
     const waiting = visible(this.records);
     const card = overlayCard(h, others, pr, p, f, {
       scenes: scenesOn(),
+      logos: shared(LOGOS_KEY),
       results: this.run ? (cur.cards ?? []).map(runResult) : null,
       noteOpen: noteOpen(this.noteId, h),
       toggleNote: (cx2) => this.flipNote(h, cx2),

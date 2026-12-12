@@ -3,14 +3,15 @@
 // main.js hand in the data, the palette and what each click does; what each
 // part says and which state it's in are view.js's, and tested there.
 import { div, image, svg } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { Avatar, AvatarFallback, AvatarImage, h_flex, v_flex } from "gpui-base";
 import {
   BODY_GLASS, GLASS, OVERLAY, SCENE_PX, TOAST, VEIL_TOP, copyAllPlan, heroVeil, doneCount, firstLine, initial, messageHeight, plain, sceneFor, toastSlot, waitsOf,
 } from "./data.js";
 import {
   compactWords, copyAllHint, headerButtons, noteView, pagerState, rowState, subline, toastNote, waitNote, waitState,
 } from "./view.js";
-import { alpha, tileFor } from "./look.js";
+import { PALETTE, alpha, tileFor } from "./look.js";
+import { ownMark, tileImage } from "./icons.js";
 import { UPDATE, heroHeight, isMainButton } from "./update.js";
 import {
   DEPARTURE, DRIFT, EASES, SHAKE_EASE, SPIN_MS, STREAKS, VANISH_X, bodyKey, destination, mawLook, outputHeight, portLook, scaleAbout, streakLook,
@@ -29,7 +30,7 @@ import {
  * @typedef {{ flash: string | null, open: (h: Handoff) => void, dismiss: (h: Handoff) => void,
  *   copy: (h: Handoff, i: number, cx: Cx) => void, copyAll: (h: Handoff, cx: Cx) => void,
  *   copyMessage: (h: Handoff, cx: Cx) => void, openUpdate: () => void, dismissUpdate: () => void,
- *   scenes: boolean, undo: { app: string } | null, undoDismiss: () => void }} ToastActions
+ *   scenes: boolean, undo: { app: string } | null, undoDismiss: () => void, logos?: unknown }} ToastActions
  */
 
 /**
@@ -62,9 +63,22 @@ function button(id, el, onClick) {
   return still(el.id(id).cursor_pointer().on_click((e, cx) => { cx.stop_propagation(); onClick(e, cx); }));
 }
 
+/** The app's letter tile, or in the same box kessel's mark for its own handoffs, or the space's logo (icons.js).
+ * The letter is the logo's fallback too, for a cached copy that has gone.
+ * @param {Handoff} h @param {unknown} logos the shared logos @param {number} size @param {number} radius @param {number} text */
+function tile(h, logos, size, radius, text) {
+  const logo = tileImage(h, logos, PALETTE.cardSolid);
+  if (!logo) return letterTile(h.app, size, radius, text);
+  return Avatar.new().flex_none().size(size).rounded(radius).overflow_hidden()
+    // AvatarImage.new, as gpui-kit's own example and kit-spaces call it; its type reads as a constructor.
+    .image(/** @type {any} */ (AvatarImage).new(logo).size_full())
+    .fallback(AvatarFallback.new().size_full().bg(tileFor(h.app)).flex().items_center().justify_center()
+      .text_size(text).font_weight(700).text_color("#ffffff").child(initial(h.app)));
+}
+
 /** The app's letter tile.
  * @param {string} app @param {number} size @param {number} radius @param {number} text */
-function tile(app, size, radius, text) {
+function letterTile(app, size, radius, text) {
   return div().flex_none().size(size).rounded(radius).bg(tileFor(app))
     .flex().items_center().justify_center()
     .text_size(text).font_weight(700).text_color("#ffffff").child(initial(app));
@@ -344,9 +358,14 @@ function grow(el, prop, ease) {
 function heroText(w, p, f) {
   const U = UPDATE;
   const text = v_flex().absolute().left(U.pad).right(U.pad).bottom(12).max_h(U.heroText - 12).gap(2);
-  if (!w.to) return text.child(div().text_size(22).font_weight(600).child(w.title));
+  // kessel's mark beside the title, small and still: the one place the dialog shows it, in the text's band
+  // under the veil, so it never meets the maw or the streaks, and nothing about it moves.
+  const titled = (/** @type {number} */ size, /** @type {import("gpui-kit").Element} */ words) => h_flex().items_center().gap(Math.round(size / 3))
+    .child(image(ownMark(p.cardSolid)).flex_none().size(size).opacity(0.9))
+    .child(words);
+  if (!w.to) return text.child(titled(26, div().text_size(22).font_weight(600).child(w.title)));
   return text
-    .child(div().text_size(13).font_weight(500).text_color(p.soft).child(w.title))
+    .child(titled(18, div().text_size(13).font_weight(500).text_color(p.soft).child(w.title)))
     .child(h_flex().w_full().items_center().gap(12).font_family(f.mono)
       .when(Boolean(w.from), (r) => r
         .child(div().flex_none().text_size(24).text_color(p.muted).child(w.from))
@@ -415,7 +434,7 @@ function compactToast(h, p, on) {
     .rounded(14).border(1).border_color(p.edgeQuiet).bg(on.scenes ? p.cardSolid : p.compact).px(14)
     .hover((s) => s.border_color(p.edge))
     .when(on.scenes, (el) => el.relative().overflow_hidden().children(backdrop(h, p)))
-    .child(tile(h.app, 22, 7, 11))
+    .child(tile(h, on.logos, 22, 7, 11))
     .child(div().flex_none().text_size(13).font_weight(600).child(h.app))
     .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(p.muted).child(words))
     .child(button(`compact-x-${h.terminal}`, div().flex_none().size(24).rounded(7).flex().items_center().justify_center()
@@ -429,7 +448,7 @@ function frontToast(h, pr, p, f, on) {
   const n = h.commands.length;
   const shownRows = h.commands.slice(0, TOAST.rows);
   const header = h_flex().h(TOAST.header).flex_none().items_center().gap(10)
-    .child(tile(h.app, 28, 9, 13))
+    .child(tile(h, on.logos, 28, 9, 13))
     .child(v_flex().flex_1().min_w(0)
       .child(div().truncate().text_size(14.5).font_weight(600).child(plain(h.title) || h.app))
       .child(div().truncate().text_size(11.5).text_color(p.muted).child(waitNote(subline(h, false, Date.now()), h, pr))))
@@ -583,7 +602,7 @@ function kbd(p, text) {
  *   copyMessage: (cx: Cx) => void, pick: (h: Handoff, cx: Cx) => void, dismiss: () => void,
  *   scenes: boolean, live: boolean, earlierCount: number, openHistory: () => void, pager: Pager | null,
  *   results?: ({ kind: "clean" } | { kind: "failed", exit: number } | { kind: "running" } | null)[] | null,
- *   noteOpen?: boolean, toggleNote?: (cx: Cx) => void }} on
+ *   noteOpen?: boolean, toggleNote?: (cx: Cx) => void, logos?: unknown }} on
  */
 export function overlayCard(h, others, pr, p, f, on) {
   const O = OVERLAY;
@@ -603,7 +622,7 @@ export function overlayCard(h, others, pr, p, f, on) {
   const extra = headerButtons({ paging: Boolean(on.pager), earlierCount: on.earlierCount, live: on.live });
 
   const header = h_flex().h(O.header).flex_none().items_center().gap(12)
-    .child(tile(h.app, 34, 10, 15))
+    .child(tile(h, on.logos, 34, 10, 15))
     .child(v_flex().flex_1().min_w(0).gap(2)
       .child(div().truncate().text_size(17).font_weight(600).child(plain(h.title) || h.app))
       .child(div().truncate().text_size(12).text_color(p.muted).child(subline(h, true, Date.now()))))
@@ -636,7 +655,7 @@ export function overlayCard(h, others, pr, p, f, on) {
       .child(div().text_size(11.5).text_color(p.dim).child("Also waiting:"))
       .children(others.map((o) => button(`other-${o.terminal}`, h_flex().flex_none().items_center().gap(6).px(8).py(4).rounded(8)
         .border(1).border_color(p.edgeQuiet).bg(p.well).hover((st) => st.bg(p.hover))
-        .child(tile(o.app, 16, 5, 9)).child(div().text_size(12).text_color(p.soft).child(o.app)), (_e, cx) => on.pick(o, cx)))));
+        .child(tile(o, on.logos, 16, 5, 9)).child(div().text_size(12).text_color(p.soft).child(o.app)), (_e, cx) => on.pick(o, cx)))));
   }
   card.child(head);
 
