@@ -409,7 +409,7 @@ const rec = (subject, body = "", parents = 1) => `${"a".repeat(40)}\x1f${Array.f
 
 test("changesFromLog: a merged PR shows its title and number, a squash its subject, and no merge line ever shows", () => {
   const log = [
-    rec("Merge pull request #10 from blakesteve/bb/update-landed-freeze", "fix: open the update dialog at its own size\n\nLonger words.\n", 2),
+    rec("Merge pull request #10 from octo/bb/update-landed-freeze", "fix: open the update dialog at its own size\n\nLonger words.\n", 2),
     rec("feat(kessel): a faster toast (#9)"),
     rec("Merge branch 'main' into bb/side", "", 2),
     rec("Merge pull request #8 from someone/branch", "", 2),
@@ -431,7 +431,7 @@ test("changesFromLog: a merged PR shows its title and number, a squash its subje
 });
 
 test("check: What's new walks origin/main's own history, so a merged PR's inner commits don't show again", async () => {
-  const log = rec("Merge pull request #10 from blakesteve/bb/x", "fix: the real title\n", 2);
+  const log = rec("Merge pull request #10 from octo/bb/x", "fix: the real title\n", 2);
   const f = fakeGit({ behind: 3, log });
   const c = await check(f.git);
   assert.ok(f.calls.find((x) => x.args[0] === "log").args.includes("--first-parent"));
