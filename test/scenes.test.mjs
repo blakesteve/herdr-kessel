@@ -96,3 +96,10 @@ test("the update header's veil: the text sits on a card's glass or more, and the
 test("the update dialog's body: the nebula behind it under a card's glass or more, so the contrast test above covers it", () => {
   assert.ok(BODY_GLASS >= GLASS);
 });
+
+test("every port a run can land at is a measured scene, so Landed's words read over it as over the maw", async () => {
+  const { PORTS, DEPARTURE } = await import("../mod/motion.js");
+  for (const scene of [DEPARTURE, ...PORTS]) assert.ok(scene in PEAKS, `${scene} has no measured patch`);
+  // Landed's words sit on the header's veil, a card's glass or more, which the contrast test measures over each patch.
+  assert.ok(heroHeight("done") > UPDATE.heroText);
+});

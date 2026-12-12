@@ -27,11 +27,12 @@ const git = async (args, timeout) => {
 };
 
 /**
- * The clone's HEAD and its fetched origin/main, as one string, or null when
- * git can't say: a pull or a branch switch by hand changes it. Local, quick.
+ * The clone's HEAD, its fetched origin/main and the branch it's on, as one
+ * string, or null when git can't say: a pull, a commit or a branch switch
+ * by hand changes it (update.js afterHeadsMove). Local, quick.
  */
 export async function heads() {
-  const r = await git(["rev-parse", "HEAD", "refs/remotes/origin/main"], 3000).catch(() => null);
+  const r = await git(["rev-parse", "HEAD", "refs/remotes/origin/main", "--symbolic-full-name", "HEAD"], 3000).catch(() => null);
   return r && r.code === 0 ? r.stdout.trim().split(/\s+/).join(" ") : null;
 }
 

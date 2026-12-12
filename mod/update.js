@@ -47,6 +47,36 @@ export function due(now, last, on) {
   return now - last.at >= every;
 }
 
+/** The least time between two checks of GitHub that the clone moving starts, in ms. */
+export const MOVE_FETCH_MS = 60_000;
+
+/**
+ * What the watcher does when the clone's heads (updater.js heads(): HEAD,
+ * origin/main, then the branch checked out) change from `before` to `now`:
+ * - HEAD or the branch moved (a switch to main, even onto the same commit;
+ *   a pull; a commit): a real check, a fetch,
+ *   so a merge on GitHub shows at once rather than at the next six-hourly
+ *   check; at most one each MOVE_FETCH_MS (`lastFetchAt`). Inside it,
+ *   "wait": a local reread now, and the move kept (`pending`) so the fetch
+ *   comes once the minute is up, even if nothing moves again;
+ * - only origin/main moved (a fetch, kessel's own included): a local reread;
+ * - nothing moved, or the first look, or git couldn't say: nothing.
+ * @param {string | null} before @param {string | null} now @param {number | null} lastFetchAt @param {number} t
+ * @param {boolean} [pending] a move kept from inside the last minute
+ * @returns {"fetch" | "wait" | "local" | null}
+ */
+export function afterHeadsMove(before, now, lastFetchAt, t, pending = false) {
+  if (before == null || now == null) return null;
+  const [headWas, , branchWas] = before.split(" ");
+  const [head, , branch] = now.split(" ");
+  const moved = head !== headWas || branch !== branchWas;
+  const originOnly = !moved && before !== now;
+  const recent = lastFetchAt != null && lastFetchAt <= t && t - lastFetchAt < MOVE_FETCH_MS;
+  if ((moved || pending) && !recent) return "fetch";
+  if (moved) return "wait";
+  return originOnly ? "local" : null;
+}
+
 /** A commit subject as a change, its trailing " (#12)" split off as the PR. @param {string} subject @returns {Change} */
 export function change(subject) {
   const m = /^(.*\S)\s+\((#\d+)\)$/.exec(subject);

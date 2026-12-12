@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   CHECK_EVERY_MS, FETCH_TIMEOUT_MS, LOCKED, OUTPUT_MAX, RETRY_EVERY_MS, cardWords, change, check, checkLocal, dialogWords, due, install,
   changeCount, changesFromLog, installSteps, landedLead, needsRestart, outputOf, stoppedAt, tilde,
+  MOVE_FETCH_MS, afterHeadsMove,
 } from "../mod/update.js";
 
 const A = "a".repeat(40);
@@ -454,4 +455,35 @@ test("landedLead: the run made, its time when the dialog watched it, and the com
   assert.equal(landedLead("d08e2041234", -1), "Run made. You're on d08e204.");
   assert.equal(dialogWords({ check: null, installed: { kind: "done", from: "a", target: "d08e2041234", restart: true }, took: 1500 }).lead,
     "Run made in 1.5 s, under twelve parsecs. You're on d08e204.");
+});
+
+test("afterHeadsMove: the clone moving by hand checks GitHub, at most once a minute; a fetch by anyone else only rereads", () => {
+  const t = 10_000_000;
+  // heads() is "HEAD origin/main branch".
+  const side = "a o refs/heads/bb/side";
+  // The first look, or git that can't say: nothing.
+  assert.equal(afterHeadsMove(null, side, null, t), null);
+  assert.equal(afterHeadsMove(side, null, null, t), null);
+  assert.equal(afterHeadsMove(side, side, null, t), null);
+  // HEAD moved (a switch to main, a pull, a commit): a real check, so a merge on GitHub shows without waiting six hours.
+  assert.equal(afterHeadsMove(side, "b o refs/heads/main", null, t), "fetch");
+  assert.equal(afterHeadsMove("a o refs/heads/main", "b p refs/heads/main", null, t), "fetch");
+  // Landing on main at the same commit (a branch with nothing of its own) is a move too.
+  assert.equal(afterHeadsMove(side, "a o refs/heads/main", null, t), "fetch");
+  assert.equal(afterHeadsMove("a o HEAD", "a o refs/heads/main", null, t), "fetch");
+  // Only origin/main moved (a fetch, kessel's own included): the clone as it is, no network.
+  assert.equal(afterHeadsMove(side, "a p refs/heads/bb/side", null, t), "local");
+  // At most one fetch a minute: a move inside it rereads locally now and is kept ("wait")...
+  assert.equal(afterHeadsMove(side, "b o refs/heads/main", t - MOVE_FETCH_MS + 1, t), "wait");
+  // ...and the kept move fetches once the minute is up, even with nothing moving since.
+  const main = "b o refs/heads/main";
+  assert.equal(afterHeadsMove(main, main, t - MOVE_FETCH_MS + 1, t, true), null);
+  assert.equal(afterHeadsMove(main, main, t - MOVE_FETCH_MS, t, true), "fetch");
+  assert.equal(afterHeadsMove(main, "b p refs/heads/main", t - 1000, t, true), "local");
+  assert.equal(afterHeadsMove(main, main, t - MOVE_FETCH_MS, t, false), null);
+  assert.equal(afterHeadsMove(null, main, t - MOVE_FETCH_MS, t, true), null, "git can't say: wait for it");
+  assert.equal(afterHeadsMove(side, "b o refs/heads/main", t - MOVE_FETCH_MS, t), "fetch");
+  // A last fetch stamped in the future (the clock went back) doesn't block forever.
+  assert.equal(afterHeadsMove(side, "b o refs/heads/main", t + 5000, t), "fetch");
+  assert.equal(MOVE_FETCH_MS, 60_000);
 });

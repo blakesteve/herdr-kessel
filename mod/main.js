@@ -42,11 +42,11 @@ import {
 } from "./plan.js";
 import { GIVE_UP_AFTER, MOVE_FADE, NOTE_MOD, POLL, agentsKey, layoutOf, noteCount, noteModOf, placeStep, pollEvery } from "./place.js";
 import {
-  ENTER_MS, FLASH_MS as LAND_FLASH_MS, RUN_KEY, addEvent, bodyBeats, bodyKey, endOf, entering, headsMoved, jumpState, keptRun, momentOf, nextChangeIn, present, runTook,
+  ENTER_MS, FLASH_MS as LAND_FLASH_MS, RUN_KEY, addEvent, bodyBeats, bodyKey, arrivedAt, endOf, entering, keptRun, momentOf, nextChangeIn, present, runTook, travelState,
 } from "./motion.js";
 import { MOTION, overlayCard, sharingCard, toastStack, updateDialog } from "./ui.js";
 import { BUTTONS_KEY, BUTTON_EVERY_MS, PRESS_KEY, buttonsStep, freshPress, listedAsAddon, stripButton } from "./strip.js";
-import { KEYS, UPDATE, buttonsKey, dialogWords, enterButton, updateCardFor, updateDialogSize } from "./update.js";
+import { KEYS, UPDATE, afterHeadsMove, buttonsKey, dialogWords, enterButton, updateCardFor, updateDialogSize } from "./update.js";
 import {
   checkIfDue, checksOn, dismissCard, forgetInstall, heads, installState, installUpdate, lastChecked, loadCache, refreshLocal, setChecks, updateKey,
 } from "./updater.js";
@@ -370,10 +370,16 @@ export default class Kessel extends View {
       await updateTick();
     });
     cx.timer.every(UPDATE_TICK_MS, (tcx) => { tcx.spawn(updateTick); });
-    // A pull or branch switch by hand: the local check at once (no network), so
-    // the card and the strip's button follow within HEADS_EVERY_MS.
+    // The clone moving by hand (a switch to main, a pull): a check of GitHub,
+    // at most once a minute (update.js afterHeadsMove), so a merge there shows on the
+    // card and the strip's button within HEADS_EVERY_MS plus the fetch.
+    // origin/main moving alone (any fetch) rereads the clone, no network.
     /** @type {string | null} */
     let seenHeads = null;
+    /** @type {number | null} */
+    let moveFetchAt = null;
+    // A move inside the minute after a fetch, kept until the next one may run.
+    let movePending = false;
     let looking = false;
     cx.timer.every(HEADS_EVERY_MS, (tcx) => {
       // Not while an install moves them itself (it checks again as it ends), nor with checks off.
@@ -382,9 +388,24 @@ export default class Kessel extends View {
       tcx.spawn(async () => {
         try {
           const now = await heads();
-          const moved = headsMoved(seenHeads, now);
+          const step = afterHeadsMove(seenHeads, now, moveFetchAt, Date.now(), movePending);
           if (now != null) seenHeads = now;
-          if (moved) { await refreshLocal().catch(() => null); this.sync(); }
+          if (step === "fetch") {
+            moveFetchAt = Date.now();
+            movePending = false;
+            await checkIfDue(true).catch(() => null);
+            // The fetch moved origin/main: the next look starts from there, not as a move. A HEAD
+            // or branch move made during the fetch is kept, for the fetch after this one.
+            const after = await heads().catch(() => null);
+            if (after != null) {
+              if (now != null && afterHeadsMove(now, after, null, Date.now()) === "fetch") movePending = true;
+              seenHeads = after;
+            }
+          } else if (step === "wait") {
+            movePending = true;
+            await refreshLocal().catch(() => null);
+          } else if (step === "local") await refreshLocal().catch(() => null);
+          if (step) this.sync();
         } finally { looking = false; }
       });
     });
@@ -666,8 +687,8 @@ export default class Kessel extends View {
     this.took = null;
     /** When the run landed, for the flash; 0 before. */
     this.landedAt = 0;
-    /** @type {"stretch" | "rest"} the hyperspace streaks */
-    this.jump = "rest";
+    /** @type {ReturnType<typeof present>} what the run shows, as of the last play: where the trip is */
+    this.shown = null;
     this.focus = cx.focus_handle();
     /** The buttons last drawn, and since when: Enter waits a moment after they change. */
     /** @type {string} */
@@ -787,7 +808,7 @@ export default class Kessel extends View {
       if (shown.end === "done") this.landedAt = shown.since;
       this.beats(cx, shown.end === "done" && MOTION.on && now - shown.since < LAND_FLASH_MS ? [LAND_FLASH_MS - (now - shown.since)] : []);
     } else if (shown && !shown.end) this.installing = shown.step;
-    this.jump = jumpState(shown);
+    this.shown = shown;
     this.redraw(cx);
     const wait = nextChangeIn(this.timeline, now);
     if (wait != null) this.wake = cx.timer.after(wait, (tcx) => this.play(tcx));
@@ -797,6 +818,17 @@ export default class Kessel extends View {
   keep(t) {
     if (t !== this.timeline) setShared(RUN_KEY, t);
     this.timeline = t;
+  }
+
+  /**
+   * The commit this dialog's run goes to, which picks the port: the install's own, so the port
+   * can't change at the landing, then the answer it ended with, then what the words show.
+   * @param {import("./update.js").DialogWords} w
+   */
+  runTarget(w) {
+    /** @param {import("./update.js").Installed | null | undefined} i */
+    const landed = (i) => (i?.kind === "done" ? i.target : null);
+    return installState().running?.target ?? landed(this.ended?.installed) ?? landed(this.installed) ?? w.to;
   }
 
   /** One one-shot redraw after each of `delays` ms, for a motion's beats: each runs once and stops. @param {Cx} cx @param {number[]} delays */
@@ -894,7 +926,10 @@ export default class Kessel extends View {
       return div().id("kessel-update-keys").size_full().track_focus(this.focus)
         .on_key_down((e, cx2) => this.updateKey(e, cx2))
         .child(updateDialog(w, p, f, (id, cx2) => this.updateButton(id, cx2), this.room,
-          momentOf({ bodyAt: this.bodyAt, landedAt: this.landedAt, jump: this.jump, key: this.bodyKey }, Date.now(), MOTION.on)));
+          momentOf({
+            bodyAt: this.bodyAt, landedAt: this.landedAt, travel: travelState(this.shown, w.kind), key: this.bodyKey,
+            arriveAt: arrivedAt(this.shown), target: this.runTarget(w),
+          }, Date.now(), MOTION.on)));
     }
     if (this.role === "toast") {
       // Sharing the screen: no handoff shows, even before the watcher's next

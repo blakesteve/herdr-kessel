@@ -3,11 +3,13 @@
 // and a seeded random number generator, like the scenes (MIT, with the code):
 //
 // - ring.svg: the current step's ring, an open arc the dialog spins.
-// - jump-near.svg, jump-far.svg: the hyperspace jump. Streaks of light
-//   radiating from the center, near ones long and bright, far ones short and
-//   faint. The dialog centers both on the maw and grows them as the jump
-//   runs, the far layer slower than the near, so the stars seem to stretch
-//   past you; they shrink back to points as it lands.
+// - jump-far.svg, jump-mid.svg, jump-near.svg, jump-close.svg: the
+//   hyperspace jump, four layers of streaks radiating from the center. The
+//   far ones are many, short, thin and dim; the close ones few, long, thick
+//   and bright, and each layer mixes lengths and widths within its range.
+//   The dialog centers them on the vanishing point and grows them one after
+//   another as the jump runs (motion.js STREAKS), so the stars stretch past
+//   you at different depths; on the arrival they rush on out and fade.
 //
 //   node scripts/make-art.mjs
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -70,8 +72,10 @@ ${lines}</g>
 
 export const ART = {
   ring,
-  "jump-near": () => streaks({ seed: 7101, count: 64, inner: [40, 120], length: [90, 220], width: [1.2, 2.4], alpha: [0.55, 0.95] }),
-  "jump-far": () => streaks({ seed: 7202, count: 96, inner: [20, 90], length: [30, 110], width: [0.8, 1.4], alpha: [0.3, 0.6] }),
+  "jump-far": () => streaks({ seed: 7202, count: 120, inner: [20, 200], length: [12, 48], width: [0.5, 1], alpha: [0.25, 0.5] }),
+  "jump-mid": () => streaks({ seed: 7303, count: 80, inner: [30, 180], length: [36, 100], width: [0.9, 1.6], alpha: [0.4, 0.7] }),
+  "jump-near": () => streaks({ seed: 7101, count: 48, inner: [50, 170], length: [80, 180], width: [1.5, 2.6], alpha: [0.6, 0.9] }),
+  "jump-close": () => streaks({ seed: 7404, count: 22, inner: [80, 160], length: [130, 220], width: [2.6, 4.2], alpha: [0.75, 1] }),
 };
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
