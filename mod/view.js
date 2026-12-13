@@ -5,7 +5,7 @@
 
 import {
   NOTE_MEASURE, OVERLAY, TOAST, TOAST_NOTE_MEASURE, clipToLines, clock, dayLabel, firstUndone, noteClipped, noteText, plain, toastNoteLines,
-  toastSlot, waitShort, waitingOn,
+  toastItems, toastSlot, waitShort, waitingOn,
 } from "./data.js";
 
 /** @typedef {import("./data.js").Handoff} Handoff */
@@ -24,11 +24,15 @@ export function subline(h, withBranch, now) {
   return [h.app, withBranch ? h.branch : null, `done ${day ? `${day}, ` : ""}${clock(h.at)}`].filter(Boolean).join(" · ");
 }
 
-/** The toast's subline, with what the next command waits on, when it sits after a wait.
+/**
+ * The toast's subline, with what the next command waits on, when it sits
+ * after a wait the toast can't show: one past its first five commands. A
+ * wait among its rows says so itself, so the subline doesn't repeat it.
  * @param {string} line @param {Handoff} h @param {Progress} pr */
 export function waitNote(line, h, pr) {
   const w = waitingOn(h, pr);
-  return w ? `${line} · waits on ${waitShort(plain(w.text))}` : line;
+  if (!w || toastItems(h).some((x) => x.kind === "wait" && x.wait.after === w.after)) return line;
+  return `${line} · waits on ${waitShort(plain(w.text))}`;
 }
 
 /** An older handoff's one line, behind the front toast: "Title · A · 3 commands". @param {Handoff} h */

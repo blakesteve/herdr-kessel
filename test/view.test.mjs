@@ -22,11 +22,16 @@ test("subline: Run cards say where they came from", () => {
   assert.equal(subline(h({ source: "run", app: "Demo engineer" }), true, at), "Demo engineer · Run cards on the rail · opened 5:52 PM");
 });
 
-test("waitNote: says what the next command waits on, only while it sits after a wait", () => {
-  const w = h({ waits: [{ after: 0, text: "**CI green** on the PR, then merge it" }] });
-  const p = progressOf({}, w);
+test("waitNote: says what the next command waits on, only while it sits after a wait the toast can't show", () => {
+  const cmds = ["a", "b", "c", "d", "e", "f", "g"];
+  const w = h({ commands: cmds, waits: [{ after: 5, text: "**CI green** on the PR, then merge it" }] });
+  let p = progressOf({}, w);
   assert.equal(waitNote("line", w, p), "line");
-  assert.equal(waitNote("line", w, afterCopy(p, 0, 3)), "line · waits on CI green on the PR");
+  for (let i = 0; i <= 5; i++) p = afterCopy(p, i, cmds.length);
+  assert.equal(waitNote("line", w, p), "line · waits on CI green on the PR");
+  // The same wait among the toast's rows: the row says it, so the subline doesn't.
+  const near = h({ waits: [{ after: 0, text: "CI green on the PR" }] });
+  assert.equal(waitNote("line", near, afterCopy(progressOf({}, near), 0, 3)), "line");
 });
 
 test("compactWords: title, A or B, and the command count", () => {
