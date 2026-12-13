@@ -1,0 +1,314 @@
+# Posts kessel's updates and red CI to its Discord channel.
+#
+# The shared notices workflow (v2), reworked for a repo with no deploy: an
+# update is a merge to main, which the installed mod picks up, so "kessel
+# updated" posts when CI goes green on a push to main. Its details are the
+# PRs merged since the previous green push. kessel has no version (the
+# updater compares commits), so a post names the commit; the release path is
+# kept as the shared file has it, so a GitHub release, if one is ever made,
+# posts with its tag as the version.
+#
+# To copy it to another repo: change APP_NAME, set `branches` to that repo's
+# default branch, make `workflows` match its CI workflow (and its file in the
+# details' queries), and set the DISCORD_WEBHOOK_URL secret. Choose DETAILS
+# on purpose: off is for a channel that shouldn't see what's being worked on,
+# and then `contents: read` is the only permission it needs. Its test
+# (test/discord.test.mjs) pins these settings.
+#
+# Which copy of this file runs depends on the event:
+#   release            the one in the tagged commit
+#   workflow_run       the one on the default branch
+#   workflow_dispatch  the one on the ref it's run with
+name: Discord
+
+on:
+  release:
+    types: [published]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      message:
+        description: The message to send, marked as a test
+        type: choice
+        required: true
+        options: [updated, release, ci-failed]
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+env:
+  APP_NAME: kessel
+  # on: PR titles, release notes and the failed job and step. off: commit and link only.
+  DETAILS: "on"
+
+jobs:
+  notify:
+    name: Post to Discord
+    # Pinned as CI is, so the unit tests run this script on the same image.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    # Here rather than in the script: a skipped job starts no runner. A run
+    # cancelled for a newer push posts nothing; the newer one's post lists
+    # both. event == 'push' matters too: a pull request from a branch named
+    # main, a fork's say, runs CI with main as its head branch, and that
+    # isn't main.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'release' ||
+      (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.event == 'push' &&
+        (github.event.workflow_run.conclusion == 'success' ||
+          github.event.workflow_run.conclusion == 'failure'))
+    steps:
+      - name: Post
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          GH_TOKEN: ${{ github.token }}
+        # Every value comes through jq, from the event file or GitHub's API, so
+        # nothing from a commit or a release reaches the shell as code. Never turn
+        # on set -x.
+        run: |
+          set -euo pipefail
+
+          if [ -z "${DISCORD_WEBHOOK_URL:-}" ]; then
+            echo "::notice::DISCORD_WEBHOOK_URL isn't set, so nothing was posted."
+            exit 0
+          fi
+
+          field() { jq -r "$1 // empty" "$GITHUB_EVENT_PATH"; }
+
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          sha="$GITHUB_SHA"
+          branch="$(field .workflow_run.head_branch)"
+          prefix=""
+
+          case "$GITHUB_EVENT_NAME" in
+            release)
+              kind="release"
+              link="$(field .release.html_url)"
+              ;;
+            workflow_run)
+              if [ "$(field .workflow_run.conclusion)" = "success" ]; then kind="updated"; else kind="ci-failed"; fi
+              sha="$(field .workflow_run.head_sha)"
+              link="$(field .workflow_run.html_url)"
+              ;;
+            workflow_dispatch)
+              kind="$(field .inputs.message)"
+              prefix="Test: "
+              branch="${GITHUB_REF_NAME:-}"
+              link=""
+              ;;
+            *)
+              echo "::error::No message for $GITHUB_EVENT_NAME."
+              exit 1
+              ;;
+          esac
+
+          api() { gh api "repos/$GITHUB_REPOSITORY/$1"; }
+
+          # A test of "updated" reposts the latest real update: CI's latest
+          # green push to main, its commit and the subject it carried.
+          this_run="$(field .workflow_run.id)"
+          attempt="$(field .workflow_run.run_attempt)"
+          subject="$(field .workflow_run.head_commit.message)"
+          if [ "$kind" = "updated" ] && [ -z "$this_run" ]; then
+            if api "actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1" > "$RUNNER_TEMP/latest.json"; then
+              this_run="$(jq -r '.workflow_runs[0].id // empty' "$RUNNER_TEMP/latest.json")"
+              found="$(jq -r '.workflow_runs[0].head_sha // empty' "$RUNNER_TEMP/latest.json")"
+              subject="$(jq -r '.workflow_runs[0].head_commit.message // empty' "$RUNNER_TEMP/latest.json")"
+              case "$found" in *[!0-9a-f]*|"") ;; *) sha="$found" ;; esac
+            fi
+          fi
+
+          # A late re-run of an older commit, green after a newer push already
+          # posted, would announce main going back: say so in the log instead.
+          # If GitHub doesn't answer, it posts.
+          if [ "$GITHUB_EVENT_NAME" = "workflow_run" ] && [ "$kind" = "updated" ]; then
+            newest="$(api "actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1" \
+              | jq -r '[.workflow_runs[].id] | max // empty' 2>/dev/null || true)"
+            if [ -n "$newest" ] && [ -n "$this_run" ] && [ "$newest" -gt "$this_run" ] 2>/dev/null; then
+              echo "::notice::A newer push to main is already green, so this older run posts nothing."
+              exit 0
+            fi
+          fi
+
+          green=5763719
+          red=15548997
+          case "$kind" in
+            updated) what="updated"; color="$green"; link="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$sha" ;;
+            release) what="released"; color="$green" ;;
+            ci-failed) what="CI failed on $branch"; color="$red" ;;
+            *) echo "::error::No message called $kind."; exit 1 ;;
+          esac
+          case "$link" in https://*) ;; *) link="" ;; esac
+          link="${link:-$run_url}"
+
+          # kessel has no version of its own; a release's tag is one.
+          version="$(field .release.tag_name)"
+          version="${version#v}"
+          # From a tag, and shown as it is, so it has to look like a version.
+          case "$version" in *[!0-9A-Za-z.+-]*) version="" ;; esac
+          version="${version:0:40}"
+
+          # One item per line in, at most ten out, and all text from a PR, a release,
+          # a commit or a job comes through here. allowed_mentions only stops
+          # pings: Discord renders markdown in an embed, so a title could draw a link
+          # saying anything. The first cut is for speed: these regexes slow down
+          # badly on one very long line.
+          tidy() {
+            jq -Rrs '
+              split("\n")
+              | map(.[:2000] | gsub("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]"; "") | gsub("^\\s+|\\s+$"; "") | select(length > 0))
+              | . as $all
+              | .[:10]
+              | map((if length > 120 then .[:119] + "…" else . end)
+                  | gsub("(?<c>[\\\\`*_~|<>\\[\\]()#@:])"; "\\\(.c)")
+                  | "• " + .)
+              | . + (if ($all | length) > 10 then ["…and \(($all | length) - 10) more"] else [] end)
+              | join("\n")'
+          }
+
+          # GitHub's generated notes, without their heading, footer, authors and links.
+          release_notes() {
+            tr -d '\r' | sed -E \
+              -e '/^<!--.*-->/d' -e '/^<!--/,/-->/d' -e '/^#+ /d' -e '/^\*\*Full Changelog/d' \
+              -e '/^[*-] @[^ ]+ made their first contribution in https?:[^ ]+$/d' \
+              -e 's/^[*-] +//' -e 's/ by @[^ ]+ in https?:[^ ]+$//' \
+              -e '/^(chore: )?[Rr]elease v?[0-9]+\.[0-9]+\.[0-9]+( to [a-z]+)?$/d' | tidy
+          }
+
+          # 0 when this run is a re-run and an earlier attempt already went
+          # green, and so posted its list; 2 when not; 1 when GitHub doesn't answer.
+          posted_before() {
+            local was n
+            case "${attempt:-1}" in ''|*[!0-9]*|1) return 2 ;; esac
+            for ((n = 1; n < attempt; n++)); do
+              was="$(api "actions/runs/$this_run/attempts/$n" | jq -r '.conclusion // empty')" || return 1
+              if [ "$was" = "success" ]; then return 0; fi
+            done
+            return 2
+          }
+
+          # Merged PRs in the commits since the green push to main before this
+          # one. Matching on merge_commit_sha works for merge, squash and rebase
+          # alike. With no green push before it, this commit alone.
+          merged_since_last_green() {
+            local previous=""
+            previous="$(api "actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=15" \
+              | jq -r --argjson this "${this_run:-9007199254740991}" \
+                '[.workflow_runs[] | select(.id < $this)] | max_by(.id) | .head_sha // empty')" || return 1
+            if [ -n "$previous" ]; then
+              api "compare/$previous...$sha" | jq -r '.commits[].sha' > "$RUNNER_TEMP/shipped" || return 1
+            else
+              printf '%s\n' "$sha" > "$RUNNER_TEMP/shipped"
+            fi
+            api "pulls?state=closed&sort=updated&direction=desc&per_page=100" | jq -r --rawfile shipped "$RUNNER_TEMP/shipped" '
+              ($shipped | split("\n")) as $commits
+              | map(select(.merged_at != null
+                  and (.merge_commit_sha as $merge | any($commits[]; . == $merge))
+                  and (.head.ref // "" | test("^((dev|main)$|release/|release-please--)") | not)))
+              | sort_by(.merged_at) | reverse | .[].title'
+          }
+
+          # Each failed job with its failed step, since a job runs several. A
+          # step stopped at its own timeout reports a failure, and is named. A
+          # job that failed outside any step, as in setup, is named alone. A
+          # job stopped at its own timeout ends the run cancelled, which
+          # doesn't post.
+          failed_steps() {
+            api "actions/runs/$1/jobs?per_page=100" | jq -r '
+              .jobs[]
+              | select(.conclusion == "failure" or .conclusion == "timed_out")
+              | .name as $job
+              | [.steps[]? | select(.conclusion == "failure" or .conclusion == "timed_out") | .name] as $steps
+              | if ($steps | length) > 0 then $steps[] | "\($job): \(.)" else $job end'
+          }
+
+          details() {
+            local list label="" body notes_url run_id merged
+            case "$kind" in
+              updated)
+                # A re-run of a green run adds nothing new.
+                if posted_before; then return 0; elif [ $? = 1 ]; then return 1; fi
+                merged="$(merged_since_last_green)" || return 1
+                list="$(printf '%s\n' "$merged" | tidy)" || return 1
+                label="Merged since the last update:"
+                if [ -z "$list" ]; then
+                  # A commit straight to main: its subject.
+                  list="$(printf '%s\n' "$subject" | head -n 1 | tidy)" || return 1
+                  label="Commit:"
+                fi
+                ;;
+              ci-failed)
+                # A test reads CI's latest failure on a push to main, not the
+                # repo's, which could be this workflow's own; with none, it has
+                # no details.
+                run_id="$(field .workflow_run.id)"
+                if [ -z "$run_id" ]; then
+                  run_id="$(api "actions/workflows/ci.yml/runs?branch=main&event=push&status=failure&per_page=1" | jq -r '.workflow_runs[0].id // empty')" || return 1
+                  if [ -z "$run_id" ]; then return 0; fi
+                fi
+                list="$(failed_steps "$run_id" | tidy)" || return 1
+                label="Failed:"
+                ;;
+              release)
+                body="$(field .release.body)"
+                notes_url="$(field .release.html_url)"
+                if [ -z "$notes_url" ]; then
+                  api releases/latest > "$RUNNER_TEMP/release.json" || return 1
+                  body="$(jq -r '.body // empty' "$RUNNER_TEMP/release.json")" || return 1
+                  notes_url="$(jq -r '.html_url // empty' "$RUNNER_TEMP/release.json")" || return 1
+                fi
+                list="$(printf '%s\n' "$body" | release_notes)" || return 1
+                if [ -n "$list" ] && [ -n "$notes_url" ]; then
+                  printf '%s\n\n[Full notes](%s)' "$list" "$notes_url"
+                else
+                  printf '%s' "$list"
+                fi
+                return 0
+                ;;
+            esac
+            if [ -n "$list" ]; then printf '%s\n%s' "$label" "$list"; fi
+          }
+
+          if [ -n "$version" ]; then
+            description="Version $version, commit ${sha:0:7}"
+          else
+            description="Commit ${sha:0:7}"
+          fi
+          if [ "${DETAILS:-off}" = "on" ]; then
+            # Details are extra, so a bad answer costs them and not the post.
+            if extra="$(details)"; then
+              if [ -n "$extra" ]; then description="$description"$'\n\n'"$extra"; fi
+            else
+              echo "::warning::Posting without details, because they couldn't be read from GitHub."
+            fi
+          fi
+
+          payload="$(jq -n \
+            --arg title "$prefix$APP_NAME $what" \
+            --arg description "$description" \
+            --arg url "$link" \
+            --argjson color "$color" \
+            '{allowed_mentions: {parse: []}, embeds: [{title: $title, description: $description, url: $url, color: $color}]}')"
+
+          # wait=true: Discord says a message it failed to save isn't an error
+          # without it, so a 204 proves little. With it, success is the saved message.
+          response="$RUNNER_TEMP/discord-response.json"
+          status="$(curl -sS --max-time 20 -o "$response" -w '%{http_code}' \
+            -H 'Content-Type: application/json' \
+            -d "$payload" \
+            "$DISCORD_WEBHOOK_URL?wait=true")"
+          echo "Discord answered $status"
+
+          message_id="$(jq -r '.id // empty' "$response" 2>/dev/null || true)"
+          if [ "$status" != "200" ] || [ -z "$message_id" ]; then
+            echo "::error::Discord didn't save the message (status $status)."
+            exit 1
+          fi
+          echo "Saved as message $message_id"
