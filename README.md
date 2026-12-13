@@ -130,8 +130,8 @@ it: put it in the agent's instructions.
    them. Each block's text is copied exactly as written.
    - **A wait**, where you must stop between two commands (CI must pass, a PR
      must be merged, a publish must land): one line between the two blocks,
-     starting `⏸ Wait:`, saying what to wait for. The overlay draws it as an
-     amber break, the commands keep their numbers across it, and **Copy all**
+     starting `⏸ Wait:`, saying what to wait for. The overlay and the toast
+     draw it as an amber break, the commands keep their numbers across it, and **Copy all**
      and ↵ stop there (see below). A wait before the first command or after
      the last is plain text.
 5. **One line after them**, such as what `git status --short` should print.
@@ -168,8 +168,9 @@ runs twice. With waits it copies one stretch at a time, up to the next wait,
 and its label says so ("Copy 4, to the wait"); after the wait, the next press
 copies the next stretch. Once every command is copied it reads "Copied all N
 ✓" and copies nothing. ↵ copies up to a wait, then stops: the first press
-there lights the wait ("Waiting: CI green…"), the next goes past it. While the
-next command sits after a wait, the toast says what it waits on.
+there lights the wait ("Waiting: CI green…"), the next goes past it. The toast
+shows each wait among its first five commands as a row in its place; while the
+next command sits after a wait further down, its subtitle says what it waits on.
 
 A message without the banner is not a handoff, and the hook writes nothing for
 it. Blocks tagged `sh`, `shell` or `zsh` count as commands too; untagged blocks

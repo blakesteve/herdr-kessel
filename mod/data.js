@@ -411,6 +411,8 @@ export const TOAST = {
   row: 40,
   rowGap: 6,
   rows: 5,
+  /** A wait between two of the shown commands: a slimmer row than a command's. */
+  wait: 30,
   more: 18,
   buttons: 42,
   compact: 44,
@@ -419,16 +421,38 @@ export const TOAST = {
   undo: 44,
 };
 
+/**
+ * The front toast's rows, in order: its first five commands, each wait in
+ * its place after the command before it. A wait right after the fifth shows
+ * too, before "+ N more", since the next command it holds is still to come.
+ * @param {Handoff} h
+ * @returns {({ kind: "command", i: number } | { kind: "wait", wait: Wait })[]}
+ */
+export function toastItems(h) {
+  const shown = Math.min(h.commands.length, TOAST.rows);
+  const waits = waitsOf(h);
+  /** @type {({ kind: "command", i: number } | { kind: "wait", wait: Wait })[]} */
+  const items = [];
+  for (let i = 0; i < shown; i++) {
+    items.push({ kind: "command", i });
+    const w = waits.find((x) => x.after === i);
+    if (w) items.push({ kind: "wait", wait: w });
+  }
+  return items;
+}
+
 /** The front toast's height for `h`.
  * @param {Handoff} h */
 export function frontHeight(h) {
   const T = TOAST;
   const n = h.commands.length;
-  const rows = Math.min(n, T.rows);
+  const items = toastItems(h);
+  const rows = items.filter((x) => x.kind === "command").length;
+  const waits = items.length - rows;
   let body = T.header;
   const slot = toastSlotHeight(h);
   if (slot) body += T.gap + slot;
-  if (rows) body += T.gap + rows * T.row + (rows - 1) * T.rowGap + (n > T.rows ? T.rowGap + T.more : 0);
+  if (rows) body += T.gap + rows * T.row + waits * T.wait + (items.length - 1) * T.rowGap + (n > T.rows ? T.rowGap + T.more : 0);
   body += T.gap + T.buttons;
   return body + 2 * T.pad + 2;
 }

@@ -5,7 +5,7 @@
 import { div, image, svg } from "gpui-kit";
 import { Avatar, AvatarFallback, AvatarImage, h_flex, v_flex } from "gpui-base";
 import {
-  BODY_GLASS, GLASS, OVERLAY, SCENE_PX, TOAST, VEIL_TOP, copyAllPlan, heroVeil, doneCount, firstLine, initial, messageHeight, plain, sceneFor, toastSlot, waitsOf,
+  BODY_GLASS, GLASS, OVERLAY, SCENE_PX, TOAST, VEIL_TOP, copyAllPlan, heroVeil, doneCount, firstLine, initial, messageHeight, plain, sceneFor, toastItems, toastSlot, waitsOf,
 } from "./data.js";
 import {
   compactWords, copyAllHint, headerButtons, noteView, pagerState, rowState, subline, toastNote, waitNote, waitState,
@@ -442,11 +442,10 @@ function compactToast(h, p, on) {
   () => on.open(h));
 }
 
-/** The newest handoff: header, the architect line, the first five commands, Copy all and Open.
+/** The newest handoff: header, the architect line, the first five commands with their waits, Copy all and Open.
  * @param {Handoff} h @param {Progress} pr @param {Palette} p @param {Fonts} f @param {ToastActions} on */
 function frontToast(h, pr, p, f, on) {
   const n = h.commands.length;
-  const shownRows = h.commands.slice(0, TOAST.rows);
   const header = h_flex().h(TOAST.header).flex_none().items_center().gap(10)
     .child(tile(h, on.logos, 28, 9, 13))
     .child(v_flex().flex_1().min_w(0)
@@ -455,9 +454,12 @@ function frontToast(h, pr, p, f, on) {
     .child(button(`x-${h.terminal}`, div().flex_none().size(32).rounded(9).bg(p.well).flex().items_center().justify_center()
       .text_size(15).text_color(p.muted).hover((s) => s.bg(p.hover).text_color(p.soft)).child("×"), () => on.dismiss(h)));
 
-  const rows = shownRows.map((cmd, i) => {
+  // The first five commands, each wait in its place between them.
+  const rows = toastItems(h).map((item) => {
+    if (item.kind === "wait") return waitRow(item.wait, pr, n, p, "toast");
+    const i = item.i;
     const { isDone, isNext } = rowState(pr, n, i);
-    const line = firstLine(cmd);
+    const line = firstLine(h.commands[i]);
     const flash = on.flash === `${h.terminal}:${i}`;
     return button(`row-${h.terminal}-${i}`, h_flex().h(TOAST.row).flex_none().items_center().gap(10).rounded(10).border(1)
       .border_color(isNext ? p.accent : p.rowEdge).bg(isNext ? p.accentWash : p.row).px(10)
@@ -514,17 +516,28 @@ function progressFill(pct, width, p) {
   return MOTION.on ? fill.transition("width", BAR_EASE) : fill;
 }
 
+/** A wait row's sizes: the overlay's, and the toast's slimmer one. */
+const WAIT_SIZES = {
+  overlay: { h: OVERLAY.wait, gap: 10, radius: 12, px: 14, text: 12.5, hint: 11.5 },
+  toast: { h: TOAST.wait, gap: 8, radius: 10, px: 10, text: 12, hint: 11 },
+};
+
 /**
  * A wait between two commands: amber, the ⏸ and what to wait for. It lights
  * up when the next command is the one after it, and says "Waiting" once ↵
- * has stopped there; once passed, it goes quiet.
+ * has stopped there; once passed, it goes quiet. The toast and the overlay
+ * draw the same row, the toast's a little slimmer and without the ↵ hint.
  * @param {import("./data.js").Wait} w @param {Progress} pr @param {number} n @param {Palette} p
+ * @param {"overlay" | "toast"} [where]
  */
-function waitRow(w, pr, n, p) {
-  const { state, word, hint } = waitState(w, pr, n);
+function waitRow(w, pr, n, p, where = "overlay") {
+  const z = WAIT_SIZES[where];
+  const { state, word, hint: keyHint } = waitState(w, pr, n);
+  // ↵ works only in the overlay, so the toast's row leaves its key hint out.
+  const hint = where === "toast" ? null : keyHint;
   const here = state === "here" || state === "held";
   const held = state === "held";
-  const row = h_flex().h(OVERLAY.wait).flex_none().items_center().gap(10).rounded(12).border(1).px(14).text_size(12.5);
+  const row = h_flex().h(z.h).flex_none().items_center().gap(z.gap).rounded(z.radius).border(1).px(z.px).text_size(z.text);
   if (state === "past") {
     return row.bg(p.well).border_color(p.wellEdge).text_color(p.muted)
       .child(div().flex_none().child("⏸")).child(div().flex_1().min_w(0).truncate().child(plain(w.text)));
@@ -533,7 +546,7 @@ function waitRow(w, pr, n, p) {
     .child(div().flex_none().font_weight(700).child("⏸"))
     .child(div().flex_none().font_weight(600).child(word))
     .child(div().flex_1().min_w(0).truncate().child(plain(w.text)))
-    .when(Boolean(hint), (el) => el.child(div().flex_none().text_size(11.5).font_weight(600).child(hint)));
+    .when(Boolean(hint), (el) => el.child(div().flex_none().text_size(z.hint).font_weight(600).child(hint)));
 }
 
 /**

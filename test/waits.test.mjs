@@ -5,8 +5,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseHandoff } from "../hook/parse.mjs";
 import {
-  afterCopy, afterCopyMany, afterHold, chain, copyAllPlan, firstUndone, nextStep, overlayHeight, progressOf, stretchOf, waitShort,
-  waitingOn, waitsOf,
+  TOAST, afterCopy, afterCopyMany, afterHold, chain, copyAllPlan, firstUndone, frontHeight, nextStep, overlayHeight, progressOf,
+  stretchOf, toastItems, waitShort, waitingOn, waitsOf,
 } from "../mod/data.js";
 
 const md = readFileSync(new URL("./fixtures/waits.md", import.meta.url), "utf8");
@@ -136,4 +136,23 @@ test("the toast says what the next command waits on", () => {
 
 test("the overlay makes room for each wait", () => {
   assert.ok(overlayHeight(h) > overlayHeight({ ...h, waits: [] }));
+});
+
+test("toast: a wait shows as its own row between the commands it sits between, in order", () => {
+  // Five commands with a wait after the fourth, as on the release card: 1 to 4, the wait, then 5.
+  const five = { ...h, commands: r(1, 5).map(String), waits: [{ after: 3, text: "CI passes on the PR" }] };
+  assert.deepEqual(toastItems(five).map((x) => (x.kind === "wait" ? `wait:${x.wait.text}` : x.i)),
+    [0, 1, 2, 3, "wait:CI passes on the PR", 4]);
+  // The fixture's seven: rows 1 to 5 and the first wait; the second wait, after row 6, is past what the toast shows.
+  assert.deepEqual(toastItems(h).map((x) => (x.kind === "wait" ? `wait:${x.wait.after}` : x.i)), [0, 1, 2, 3, "wait:3", 4]);
+  // A wait right after the fifth still shows, before "+ N more".
+  const late = { ...h, waits: [{ after: 4, text: "the deploy" }] };
+  assert.deepEqual(toastItems(late).map((x) => x.kind), ["command", "command", "command", "command", "command", "wait"]);
+});
+
+test("toast: the window grows by one wait row and its gap for each wait it shows", () => {
+  const plainFive = { ...h, commands: r(1, 5).map(String), waits: [] };
+  const five = { ...plainFive, waits: [{ after: 3, text: "CI passes on the PR" }] };
+  assert.equal(frontHeight(five) - frontHeight(plainFive), TOAST.wait + TOAST.rowGap);
+  assert.equal(frontHeight(h) - frontHeight({ ...h, waits: [] }), TOAST.wait + TOAST.rowGap);
 });
