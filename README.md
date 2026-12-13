@@ -471,6 +471,15 @@ Ubuntu 24.04 and the Node in `.nvmrc`. It can't run `herdr-app check`, which
 needs Herdr, or the full `npm run typecheck`, which needs the declarations
 Herdr writes on each start; run both locally before a pull request.
 
+**Discord** (`.github/workflows/discord.yml`) posts to the project's channel
+when CI finishes a push to `main`: "kessel updated" when it's green, with the
+PRs merged since the last green push (or the commit's subject, for a commit
+with no PR), and "CI failed on main" when it's red, with each failed job and
+step. A GitHub release posts too, if one is ever made. kessel has no version,
+so a post names the commit. The webhook is the `DISCORD_WEBHOOK_URL` secret;
+without it, the workflow posts nothing and passes. `test/discord.test.mjs`
+runs its real script with stand-ins for `gh` and `curl`, and needs jq 1.7.
+
 `npm run typecheck` runs through the installed link, so the mod's
 `jsconfig.json` finds `herdr.d.ts` in `~/.config/herdr-app` and the
 `gpui-kit.d.ts` Herdr writes beside the mod (git-ignored; both are rewritten
