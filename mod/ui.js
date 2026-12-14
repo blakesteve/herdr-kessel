@@ -5,7 +5,7 @@
 import { div, image, svg } from "gpui-kit";
 import { Avatar, AvatarFallback, AvatarImage, h_flex, v_flex } from "gpui-base";
 import {
-  BODY_GLASS, GLASS, OVERLAY, SCENE_PX, TOAST, VEIL_TOP, copyAllPlan, heroVeil, doneCount, firstLine, initial, messageHeight, plain, sceneFor, toastItems, toastSlot, waitsOf,
+  BODY_GLASS, GLASS, OVERLAY, SCENE_PX, TOAST, VEIL_TOP, copyAllPlan, hasBreaks, heroVeil, doneCount, firstLine, initial, messageHeight, plain, sceneFor, toastItems, toastSlot, waitsOf,
 } from "./data.js";
 import {
   compactWords, copyAllHint, headerButtons, noteView, pagerState, rowState, subline, toastNote, waitNote, waitState,
@@ -728,7 +728,7 @@ export function overlayCard(h, others, pr, p, f, on) {
       .child(button("copy-all", div().flex_none().h_full().px(20).rounded(12).bg(p.button).flex().items_center()
         .text_size(13.5).font_weight(600).text_color("#ffffff").hover((st) => st.bg(p.buttonHover))
         .child(plan.label), (_e, cx) => on.copyAll(cx)))
-      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(p.dim).child(copyAllHint(waitsOf(h).length > 0))))
+      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(p.dim).child(copyAllHint(hasBreaks(h)))))
     .when(n === 0, (el) => el.child(div().flex_1()))
     .child(h_flex().flex_none().gap(6).child(kbd(p, "↵ copy next"))
       .when(Boolean(on.pager), (el) => el.child(kbd(p, "← → page")))

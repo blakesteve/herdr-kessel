@@ -5,9 +5,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseHandoff } from "../hook/parse.mjs";
 import {
-  TOAST, afterCopy, afterCopyMany, afterHold, chain, copyAllPlan, firstUndone, frontHeight, nextStep, overlayHeight, progressOf,
+  OVERLAY, TOAST, afterCopy, hasBreaks, afterCopyMany, afterHold, chain, copyAllPlan, firstUndone, frontHeight, nextStep, overlayHeight, progressOf,
   stretchOf, toastItems, waitShort, waitingOn, waitsOf,
 } from "../mod/data.js";
+import { waitNote, waitState } from "../mod/view.js";
 
 const md = readFileSync(new URL("./fixtures/waits.md", import.meta.url), "utf8");
 const parsed = parseHandoff(md);
@@ -27,12 +28,66 @@ test("parse: two waits, each after the command before it, and the commands keep 
   assert.ok(!parsed.commands.some((c) => c.includes("Wait")));
 });
 
-test("parse: a wait before the first command or after the last isn't a break", () => {
+test("parse: a wait before the first command is plain text", () => {
   const before = parseHandoff(banner + "⏸ Wait: nothing yet\n\n" + block("a") + block("b"));
   assert.deepEqual(before.waits, []);
-  const trailing = parseHandoff(banner + block("a") + block("b") + "⏸ Wait: the deploy\n");
-  assert.deepEqual(trailing.waits, []);
-  assert.equal(trailing.after, "Wait: the deploy");
+});
+
+test("parse: a wait after the last command closes the list, and the line after it stays", () => {
+  const closing = parseHandoff(banner + block("a") + block("b") + "⏸ Wait: the deploy to finish\n\n`git status --short` should print nothing.\n");
+  assert.deepEqual(closing.waits, [{ after: 1, text: "the deploy to finish" }]);
+  assert.equal(closing.after, "`git status --short` should print nothing.");
+});
+
+test("a closing wait: ahead until every command is copied, then here; ↵ then shows it once, and it blocks nothing", () => {
+  const c = { ...h, commands: ["a", "b"], waits: [{ after: 1, text: "the deploy" }] };
+  assert.deepEqual(waitsOf(c), [{ after: 1, text: "the deploy" }]);
+  let p = progressOf({}, c);
+  assert.equal(waitState(c.waits[0], p, 2).state, "ahead");
+  p = afterCopy(p, 0, 2);
+  assert.equal(waitState(c.waits[0], p, 2).state, "ahead");
+  assert.deepEqual(nextStep(c, p), { kind: "copy", i: 1 });
+  p = afterCopy(p, 1, 2);
+  assert.deepEqual(waitState(c.waits[0], p, 2), { state: "here", word: "Wait:", hint: "↵ stops here" });
+  assert.equal(copyAllPlan(c, p).label, "Copied all 2 ✓");
+  const step = nextStep(c, p);
+  assert.deepEqual(step, { kind: "hold", wait: c.waits[0] });
+  p = afterHold(p, c.waits[0]);
+  // Held, with nothing after it for ↵ to go on to.
+  assert.deepEqual(waitState(c.waits[0], p, 2), { state: "held", word: "Waiting:", hint: null });
+  assert.deepEqual(nextStep(c, p), { kind: "done" });
+  // Copy all before it never stops at it: the whole list is one stretch.
+  assert.deepEqual(copyAllPlan(c, progressOf({}, c)).indices, [0, 1]);
+});
+
+test("a closing wait past the toast's five rows: the subtitle names it once every command is copied", () => {
+  const cmds = ["a", "b", "c", "d", "e", "f", "g"];
+  const c = { ...h, commands: cmds, waits: [{ after: 6, text: "the deploy finishes" }] };
+  assert.ok(!toastItems(c).some((x) => x.kind === "wait"));
+  let p = progressOf({}, c);
+  assert.equal(waitNote("line", c, p), "line");
+  for (let i = 0; i < cmds.length; i++) p = afterCopy(p, i, cmds.length);
+  assert.equal(waitingOn(c, p), c.waits[0]);
+  assert.equal(waitNote("line", c, p), "line · waits on the deploy finishes");
+  // Five commands: the row shows it, so the subtitle doesn't.
+  const five = { ...c, commands: cmds.slice(0, 5), waits: [{ after: 4, text: "the deploy finishes" }] };
+  let q = progressOf({}, five);
+  for (let i = 0; i < 5; i++) q = afterCopy(q, i, 5);
+  assert.equal(waitNote("line", five, q), "line");
+});
+
+test("Copy all's hint: a closing wait is no break", () => {
+  assert.equal(hasBreaks({ ...h, commands: ["a", "b"], waits: [{ after: 1, text: "x" }] }), false);
+  assert.equal(hasBreaks({ ...h, commands: ["a", "b"], waits: [{ after: 0, text: "x" }] }), true);
+  assert.equal(hasBreaks({ ...h, commands: ["a", "b"], waits: [] }), false);
+});
+
+test("a closing wait has a row in the overlay and the toast, and room for it", () => {
+  const plain = { ...h, commands: ["a", "b", "c"], waits: [] };
+  const closing = { ...plain, waits: [{ after: 2, text: "the deploy" }] };
+  assert.deepEqual(toastItems(closing).map((x) => (x.kind === "wait" ? "wait" : x.i)), [0, 1, 2, "wait"]);
+  assert.equal(frontHeight(closing) - frontHeight(plain), TOAST.wait + TOAST.rowGap);
+  assert.equal(overlayHeight(closing) - overlayHeight(plain), OVERLAY.wait + OVERLAY.rowGap);
 });
 
 test("parse: bold, and two lines in one gap, make one wait", () => {

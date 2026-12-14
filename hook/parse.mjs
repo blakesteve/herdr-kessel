@@ -8,7 +8,8 @@
 //   Messaged the architect: <line>     (A) or
 //   Message for the architect:         (B) then a fenced `text` block
 //   ```bash  one command per block, in order  ```
-//   ⏸ Wait: what to wait for         (optional) between two command blocks
+//   ⏸ Wait: what to wait for         (optional) between two command blocks,
+//                                      or after the last
 //   One line on what `git status --short` should print.
 
 /** The banner: heavy rules either side of "HANDOFF · <app>". */
@@ -90,7 +91,7 @@ export function firstSentence(text) {
 
 /**
  * @typedef {{ kind: "sent", line: string } | { kind: "message", text: string }} Architect
- * @typedef {{ after: number, text: string }} Wait a stop after command `after`, before the next
+ * @typedef {{ after: number, text: string }} Wait a stop after command `after`: before the next, or after the last
  * @typedef {{
  *   app: string,
  *   title: string,
@@ -165,10 +166,9 @@ export function parseHandoff(md) {
       }
       const wait = WAIT.exec(line);
       if (wait && commands.length) {
-        // A wait after the last command has nothing to hold back: it reads as prose.
+        // Before another command it's a break; after the last, a closing wait.
         const text = wait[1].replace(/\*\*\s*$/, "").trim();
         if (text) pending.push(text);
-        after.push(line.replace(/^\s*(?:\*\*)?⏸\uFE0F?\s*/, ""));
         continue;
       }
       if (summaryOpen) summary.push(line);
@@ -176,6 +176,8 @@ export function parseHandoff(md) {
     }
   }
 
+  // A wait after the last command: nothing left to hold back, but still a wait.
+  if (pending.length && commands.length) waits.push({ after: commands.length - 1, text: pending.join(" ") });
   const text = paragraph(summary);
   return {
     app,
