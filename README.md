@@ -44,7 +44,8 @@ whole, with its commands numbered, each one a click from the clipboard.
   you press Enter.
 
 A handoff stays in the toast until you dismiss it or send that agent your
-next message; it stays in earlier handoffs after that.
+next message; it stays in earlier handoffs after that. A message another
+agent sends it with `hc send` doesn't count (see [Running a team](#running-a-team)).
 A turn the agent starts on its own, such as when a background task finishes,
 leaves it up.
 
@@ -115,7 +116,8 @@ command, copy all) can be bound too, for example
 ## The handoff format
 
 kessel shows a message only when it is laid out like this. Any agent can adopt
-it: put it in the agent's instructions.
+it: put it in the agent's instructions. With several agents, only the one that
+hands you commands uses the banner; see [Running a team](#running-a-team).
 
 1. **The first line, alone:** the banner, with nothing above it.
    `━━━━ HANDOFF · <app> ━━━━`
@@ -132,8 +134,9 @@ it: put it in the agent's instructions.
      must be merged, a publish must land): one line between the two blocks,
      starting `⏸ Wait:`, saying what to wait for. The overlay and the toast
      draw it as an amber break, the commands keep their numbers across it, and **Copy all**
-     and ↵ stop there (see below). A wait before the first command or after
-     the last is plain text.
+     and ↵ stop there (see below). A wait after the last command closes the
+     list: it lights once every command is copied, and holds nothing back. A
+     wait before the first command is plain text.
 5. **One line after them**, such as what `git status --short` should print.
    The overlay shows it under the commands.
 
@@ -168,13 +171,73 @@ runs twice. With waits it copies one stretch at a time, up to the next wait,
 and its label says so ("Copy 4, to the wait"); after the wait, the next press
 copies the next stretch. Once every command is copied it reads "Copied all N
 ✓" and copies nothing. ↵ copies up to a wait, then stops: the first press
-there lights the wait ("Waiting: CI green…"), the next goes past it. The toast
+there lights the wait ("Waiting: CI green…"), the next goes past it. Once
+every command is copied, the first ↵ lights a closing wait the same way. The toast
 shows each wait among its first five commands as a row in its place; while the
 next command sits after a wait further down, its subtitle says what it waits on.
 
 A message without the banner is not a handoff, and the hook writes nothing for
 it. Blocks tagged `sh`, `shell` or `zsh` count as commands too; untagged blocks
 and other languages don't.
+
+## Running a team
+
+kessel is built for one person running several Claude Code agents in Herdr,
+each in its own pane: one **architect** and a few **engineers**. Engineers do
+the work. The architect briefs them, checks what they hand back against the
+code, and is the only one that hands you commands. kessel shows you one
+handoff per piece of work, the architect's, ready to run.
+
+```text
+you ──brief──▶ architect (t1) ──hc send t2 "<brief>"──▶ engineer (t2)
+                    ▲                                        │
+                    └───────── hc send t1 "demo-app: done" ──┘
+                    │
+architect's reply: ━━━━ HANDOFF · demo-app ━━━━ ──▶ kessel ──▶ you run it
+```
+
+- **Only the architect's message carries the banner.** An engineer ends its
+  work with a handback in the same format (the sentences, the architect
+  line, the commands, the waits), but without the banner. kessel shows no
+  toast for it; the architect reviews it and hands the commands on under its
+  own banner, so you see each piece of work once.
+- **One banner per reply, on its first line.** kessel reads the app from the
+  first banner and treats any later banner as plain text, so a second app's
+  commands join the same numbered list. When a reply covers several apps,
+  keep them under the one banner and put a `⏸ Wait:` line between them
+  (`⏸ Wait: demo-app is pushed; next, demo-api`), so Copy all stops there.
+- **Waits** go on their own `⏸ Wait:` line between two command blocks, or
+  after the last to close the list, never inside a fence or a sentence.
+- **Engineers report with `hc send`**, one short line to the architect's pane
+  (`hc send t1 "demo-app: done, ready for review"`), and record it in their
+  handback as `Messaged the architect: <that line>` (A). A note too long for
+  one line goes in the handback as B instead.
+- **A message an agent sends with `hc send` isn't your reply.** It arrives as
+  `<hc from="t2">…`, and kessel leaves the receiving agent's handoff up; only a
+  message you send it takes the toast down.
+- **Check a pane before sending to it.** `hc read t1` prints its screen. `hc
+  send` waits while you're typing a draft there and holds off a pane that's
+  blocked (a permission prompt or another dialog); never pass `--force`,
+  which types into the dialog. `hc read t2 --lines 300` prints the history
+  above the screen too, for a long handback. Text on a pane's input line in `hc read` can be the client's own
+  suggestion, not something you typed.
+- **No agent runs a git write.** The commands come to you, and you run each
+  one from kessel. That's the pattern kessel is built for; a team that lets
+  agents commit can still use it for what's left.
+
+To set one up:
+
+1. Install kessel (above), so its hook runs for every agent.
+2. Start each agent in its own Herdr pane, as Claude Code. `hc ls` lists the
+   panes with their ids (`t1`, `t2`). Open each in a new Herdr pane, or start
+   one with a name from a shell: `hc run --bg --no-parent --name architect claude`.
+   A name works anywhere an id does.
+3. Paste [docs/agents/architect.md](docs/agents/architect.md) into the
+   architect's instructions and [docs/agents/engineer.md](docs/agents/engineer.md)
+   into each engineer's: its `CLAUDE.md`, or the first message of its session.
+   In the engineer's, replace `t1` with the architect's id or name.
+4. Brief the architect. It briefs the engineers, and its handoffs reach you in
+   kessel.
 
 ## How it works
 
@@ -513,6 +576,11 @@ test checks every text color, on every layer it's drawn on, against each
 scene's brightest 12 px patch (about a letter's size; a star is smaller), at
 4.5:1 or better. The patches are measured by `scripts/scene-peaks.swift`
 (macOS), and the test fails when a scene changes until it's measured again.
+
+`test/layout.test.mjs` builds the toast and the overlay with `ui.js`'s own
+code, through a recorder that stands in for gpui (`test/layout/gpui.mjs`), and
+checks that each window kessel opens is exactly as tall as the card drawn in
+it: commands, waits between and closing, the note, the architect line.
 
 The test fixtures are invented handoffs for a made-up app, laid out as real ones are: A and B, a heredoc commit, a 120-character command, a release with two waits, a banner that isn't first, and no banner.
 

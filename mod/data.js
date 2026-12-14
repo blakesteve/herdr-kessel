@@ -16,7 +16,7 @@ export const VERSION = 1;
  *   cwd: string | null, branch: string | null, model: string | null,
  * }} Handoff
  * @typedef {Record<string, number>} Dismissed terminal to the `at` of the handoff dismissed
- * @typedef {{ after: number, text: string }} Wait a stop after command `after`, before the next
+ * @typedef {{ after: number, text: string }} Wait a stop after command `after`: before the next, or after the last
  * @typedef {{ at: number, next: number, done: number[], seen?: number[] }} Progress
  *   `seen`: the waits (by `after`) ↵ has stopped at, so the next ↵ goes past
  * @typedef {{ terminal: string, at: number, app: string, prev: number | null, until: number }} Undo
@@ -236,8 +236,9 @@ export function afterCopy(p, i, count) {
 }
 
 /**
- * A handoff's waits, checked: each after a command and before another, in
- * order, once per gap. A record from before waits has none.
+ * A handoff's waits, checked: each after a command, in order, once per gap.
+ * The last may close the list, after the last command. A record from before
+ * waits has none.
  * @param {Handoff} h
  * @returns {Wait[]}
  */
@@ -245,7 +246,7 @@ export function waitsOf(h) {
   const n = h.commands.length;
   const seen = new Set();
   return (Array.isArray(h.waits) ? h.waits : [])
-    .filter((w) => w && Number.isInteger(w.after) && w.after >= 0 && w.after < n - 1 && typeof w.text === "string"
+    .filter((w) => w && Number.isInteger(w.after) && w.after >= 0 && w.after < n && typeof w.text === "string"
       && !seen.has(w.after) && seen.add(w.after))
     .sort((a, b) => a.after - b.after);
 }
@@ -319,14 +320,15 @@ export function afterCopyMany(p, indices, count) {
 
 /**
  * What ↵ does now: copy the next command not yet copied, or, the first time
- * that one sits after a wait, stop there and show the wait.
+ * that one sits after a wait, stop there and show the wait. With every
+ * command copied, the first ↵ shows a closing wait; it holds nothing back.
  * @param {Handoff} h @param {Progress} p
  * @returns {{ kind: "copy", i: number } | { kind: "hold", wait: Wait } | { kind: "done" }}
  */
 export function nextStep(h, p) {
   const i = firstUndone(p, h.commands.length);
-  if (i >= h.commands.length) return { kind: "done" };
   const w = waitBefore(h, i);
+  if (i >= h.commands.length) return w && !(p.seen ?? []).includes(w.after) ? { kind: "hold", wait: w } : { kind: "done" };
   if (w && !(p.seen ?? []).includes(w.after)) return { kind: "hold", wait: w };
   return { kind: "copy", i };
 }
@@ -336,11 +338,17 @@ export function afterHold(p, w) {
   return { ...p, seen: [...new Set([...(p.seen ?? []), w.after])].sort((a, b) => a - b) };
 }
 
-/** The wait the handoff's next command sits after, or null: what the toast says it waits on.
+/** The wait the handoff's next command sits after, or once every command is
+ * copied its closing wait, or null: what the toast says it waits on.
  * @param {Handoff} h @param {Progress} p */
 export function waitingOn(h, p) {
-  const i = firstUndone(p, h.commands.length);
-  return i < h.commands.length ? waitBefore(h, i) : null;
+  return waitBefore(h, firstUndone(p, h.commands.length));
+}
+
+/** Whether a wait breaks the commands in two, so Copy all stops at it; a closing wait doesn't.
+ * @param {Handoff} h */
+export function hasBreaks(h) {
+  return waitsOf(h).some((w) => w.after < h.commands.length - 1);
 }
 
 /** A wait's text cut to its first clause, for a short line: "CI green on the PR".
@@ -680,12 +688,16 @@ export function overlayHeight(h, others = 0) {
   const s = summaryLines(h);
   if (s) y += 10 + s * O.summaryLine;
   if (noteClipped(h)) y += 10 + O.noteToggle; // the head's gap, then the toggle row
-  if (h.architect?.kind === "sent") y += O.gap + O.sent;
-  if (h.architect?.kind === "message") y += O.gap + O.label + O.labelGap + messageHeight(h.architect.text);
+  // The body: its parts with a gap between, and the gap above it even when it's empty.
+  const body = [];
+  if (h.architect?.kind === "sent") body.push(O.sent);
+  if (h.architect?.kind === "message") body.push(O.label + O.labelGap + messageHeight(h.architect.text));
   const n = h.commands.length;
-  if (n) y += O.gap + O.label + O.labelGap + O.bar + O.labelGap + n * O.row + (n - 1) * O.rowGap;
-  y += waitsOf(h).length * (O.wait + O.rowGap);
-  if (h.after) y += 10 + O.after;
+  if (n) {
+    body.push(O.label + O.labelGap + O.bar + O.labelGap + n * O.row + (n - 1) * O.rowGap
+      + waitsOf(h).length * (O.wait + O.rowGap) + (h.after ? 10 + O.after : 0));
+  }
+  y += O.gap + body.reduce((a, b) => a + b, 0) + Math.max(0, body.length - 1) * O.gap;
   y += O.gap + O.footer + O.padBottom;
   return y + 2;
 }

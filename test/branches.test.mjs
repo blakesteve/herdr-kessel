@@ -45,6 +45,9 @@ test("isReply: a prompt that isn't text is still a reply (it clears the handoff)
   assert.equal(isReply(undefined), true);
   assert.equal(isReply("  [herdr-kit] ▶ Run finished"), false);
   assert.equal(isReply("go on"), true);
+  // Another agent's hc send, an engineer reporting to its architect, isn't the person's reply.
+  assert.equal(isReply('<hc from="t2">demo-app: done</hc>'), false);
+  assert.equal(isReply("a reply that mentions <hc from=\"t2\"> later"), true);
 });
 
 /** A scratch folder, removed after `fn`. @param {(dir: string) => void} fn */

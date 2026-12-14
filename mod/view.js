@@ -62,7 +62,8 @@ export function rowState(pr, n, i, { flashed = false, result = null } = {}) {
 /**
  * How a wait row shows: "past" once copying has gone beyond it; "here" when
  * the next command is the one after it (↵ will stop); "held" once ↵ has
- * stopped there; else "ahead".
+ * stopped there; else "ahead". A closing wait, after the last command, is
+ * here once every command is copied, and never past.
  * @param {Wait} w @param {Progress} pr @param {number} n
  * @returns {{ state: "past" | "here" | "held" | "ahead", word: string | null, hint: string | null }}
  */
@@ -71,12 +72,13 @@ export function waitState(w, pr, n) {
   if (at > w.after + 1) return { state: "past", word: null, hint: null };
   const here = at === w.after + 1;
   const held = here && (pr.seen ?? []).includes(w.after);
-  if (held) return { state: "held", word: "Waiting:", hint: "↵ goes on" };
+  // A closing wait has nothing after it for ↵ to go on to.
+  if (held) return { state: "held", word: "Waiting:", hint: w.after < n - 1 ? "↵ goes on" : null };
   if (here) return { state: "here", word: "Wait:", hint: "↵ stops here" };
   return { state: "ahead", word: "Wait:", hint: null };
 }
 
-/** The footer's hint beside Copy all. @param {boolean} hasWaits */
+/** The footer's hint beside Copy all. @param {boolean} hasWaits a wait that Copy all stops at */
 export function copyAllHint(hasWaits) {
   return hasWaits
     ? "joined with &&, never past a wait · nothing runs until you press Enter"

@@ -9,7 +9,8 @@
 //   handoff is done with: remove the live file, and the toast goes. Its
 //   copy in history stays. A prompt a tool typed for the agent, not a
 //   person (scruffyherdr's "[herdr-kit] ▶ Run" report when a Run card's
-//   command ends), isn't a reply: the handoff stays.
+//   command ends, or another agent's `hc send`, which arrives as
+//   `<hc from="t2">…`), isn't a reply: the handoff stays.
 // A turn that starts any other way (a background task finishing, a subagent)
 // leaves the handoff alone. Outside Herdr (no HC_TERMINAL_ID) it leaves at
 // once. It never blocks Claude: every path exits 0.
@@ -28,7 +29,10 @@ export const HISTORY_DAYS = 30;
 export const VERSION = 1;
 
 /** Prompts a tool types into the session, not replies from a person. */
-const NOT_REPLIES = ["[herdr-kit] ▶"]; // "▶ Run" and "▶️ Run" alike
+const NOT_REPLIES = [
+  "[herdr-kit] ▶", // "▶ Run" and "▶️ Run" alike
+  "<hc from=", // another agent's hc send: an engineer's report to its architect
+];
 
 /** Whether a UserPromptSubmit's prompt is someone's reply to the agent.
  * @param {unknown} prompt */
