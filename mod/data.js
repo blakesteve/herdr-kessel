@@ -688,12 +688,16 @@ export function overlayHeight(h, others = 0) {
   const s = summaryLines(h);
   if (s) y += 10 + s * O.summaryLine;
   if (noteClipped(h)) y += 10 + O.noteToggle; // the head's gap, then the toggle row
-  if (h.architect?.kind === "sent") y += O.gap + O.sent;
-  if (h.architect?.kind === "message") y += O.gap + O.label + O.labelGap + messageHeight(h.architect.text);
+  // The body: its parts with a gap between, and the gap above it even when it's empty.
+  const body = [];
+  if (h.architect?.kind === "sent") body.push(O.sent);
+  if (h.architect?.kind === "message") body.push(O.label + O.labelGap + messageHeight(h.architect.text));
   const n = h.commands.length;
-  if (n) y += O.gap + O.label + O.labelGap + O.bar + O.labelGap + n * O.row + (n - 1) * O.rowGap;
-  y += waitsOf(h).length * (O.wait + O.rowGap);
-  if (h.after) y += 10 + O.after;
+  if (n) {
+    body.push(O.label + O.labelGap + O.bar + O.labelGap + n * O.row + (n - 1) * O.rowGap
+      + waitsOf(h).length * (O.wait + O.rowGap) + (h.after ? 10 + O.after : 0));
+  }
+  y += O.gap + body.reduce((a, b) => a + b, 0) + Math.max(0, body.length - 1) * O.gap;
   y += O.gap + O.footer + O.padBottom;
   return y + 2;
 }

@@ -577,6 +577,11 @@ scene's brightest 12 px patch (about a letter's size; a star is smaller), at
 4.5:1 or better. The patches are measured by `scripts/scene-peaks.swift`
 (macOS), and the test fails when a scene changes until it's measured again.
 
+`test/layout.test.mjs` builds the toast and the overlay with `ui.js`'s own
+code, through a recorder that stands in for gpui (`test/layout/gpui.mjs`), and
+checks that each window kessel opens is exactly as tall as the card drawn in
+it: commands, waits between and closing, the note, the architect line.
+
 The test fixtures are invented handoffs for a made-up app, laid out as real ones are: A and B, a heredoc commit, a 120-character command, a release with two waits, a banner that isn't first, and no banner.
 
 ## License
