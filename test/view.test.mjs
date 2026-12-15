@@ -1,9 +1,9 @@
-// What the toast and the overlay show (mod/view.js): sublines, a row's tag
+// What the toast and the overlay show (mods/kessel/view.js): sublines, a row's tag
 // and state, a wait's state, the footer's hint, and which buttons appear.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { afterCopy, afterHold, progressOf } from "../mod/data.js";
-import { compactWords, copyAllHint, headerButtons, pagerState, rowState, subline, waitNote, waitState } from "../mod/view.js";
+import { afterCopy, afterHold, progressOf } from "../mods/kessel/data.js";
+import { compactWords, copyAllHint, headerButtons, pagerState, rowState, subline, waitNote, waitState } from "../mods/kessel/view.js";
 
 const at = new Date(2026, 11, 10, 17, 52).getTime();
 const h = (extra = {}) => ({

@@ -3,11 +3,11 @@
 // cards here are invented.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PROGRESS_KEEP, copyAllPlan, nextStep, progressOf, withProgress } from "../mod/data.js";
+import { PROGRESS_KEEP, copyAllPlan, nextStep, progressOf, withProgress } from "../mods/kessel/data.js";
 import {
   LABEL, OFFER_EVERY_MS, cardsFor, freshRequest, kitLive, kitPresent, offer, offerStep, refreshCards, runHandoff, runResult, sharing,
   withRanClean,
-} from "../mod/runcards.js";
+} from "../mods/kessel/runcards.js";
 
 const card = (id, command, state = null, extra = {}) => ({ id, label: `step ${id}`, command, state, ...extra });
 const model = {

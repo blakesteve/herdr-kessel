@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import {
   TOAST, afterCopy, afterCopyAll, clock, doneCount, firstLine, frontHeight, initial, isHandoff,
   overlayHeight, plain, progressOf, readHandoff, shown, toastFrame, toastHeight,
-} from "../mod/data.js";
-import { alpha, fontsFor, palette, PALETTE, tileFor } from "../mod/look.js";
+} from "../mods/kessel/data.js";
+import { alpha, fontsFor, palette, PALETTE, tileFor } from "../mods/kessel/look.js";
 
 const h = (terminal, at, extra = {}) => ({
   v: 1, terminal, at, app: "demo-app", title: "Done.", summary: "Done.", architect: null,

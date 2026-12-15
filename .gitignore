@@ -1,5 +1,5 @@
 node_modules/
 .DS_Store
 # Written by Herdr beside the mod on every start.
-mod/gpui-kit.d.ts
-mod/*.error
+mods/kessel/gpui-kit.d.ts
+mods/kessel/*.error

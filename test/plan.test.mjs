@@ -1,14 +1,14 @@
-// What kessel's views decide (mod/plan.js): sizes, the watcher's reading of
+// What kessel's views decide (mods/kessel/plan.js): sizes, the watcher's reading of
 // folder changes, palette commands and keys, the toast window, which handoff
 // the overlay shows and how it pages, and the update dialog's states.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { OVERLAY, TOAST, overlayHeight, progressOf, toastFrame, toastHeight } from "../mod/data.js";
+import { OVERLAY, TOAST, overlayHeight, progressOf, toastFrame, toastHeight } from "../mods/kessel/data.js";
 import {
   EMPTY_HEIGHT, afterInstallEnded, barWidthFor, dialogSize, folderChange, historyNatural, isLive, motionOn, overlayCommand,
   followStep, overlayKey, overlayNatural, pageTo, paletteAction, pickShown, progressWithRuns, roleOf, toastList, toastPlan, updateButtonAction, updateOpening,
   zoomOf,
-} from "../mod/plan.js";
+} from "../mods/kessel/plan.js";
 
 const h = (terminal, at, extra = {}) => ({
   v: 1, terminal, at, app: "demo-app", title: "Done.", summary: "Done.", architect: null,
@@ -239,7 +239,7 @@ test("followStep: a dialog follows an install until it ends, even one slow to ta
 });
 
 test("misSized: a dialog opened at another size than it needs reopens itself (an older kessel sized it for its own words)", async () => {
-  const { misSized } = await import("../mod/plan.js");
+  const { misSized } = await import("../mods/kessel/plan.js");
   // kessel #8 reopened the Landed dialog at 248 px, sized for #8's words; #9 draws 600.
   assert.equal(misSized(248, 600), true);
   assert.equal(misSized(600, 600), false);

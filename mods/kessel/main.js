@@ -760,7 +760,7 @@ export default class Kessel extends View {
       return;
     }
     this.focus.focus();
-    // A run this dialog's earlier self was showing (Herdr reloads kessel when an update rewrites mod/): pick it up.
+    // A run this dialog's earlier self was showing (Herdr reloads kessel when an update rewrites mods/kessel/): pick it up.
     const kept = this.checking ? null : keptRun(shared(RUN_KEY), Date.now(), start.follow);
     if (kept && !start.follow && this.installed) {
       // It ended while the dialog reloaded: hold the result until the timeline shows it.

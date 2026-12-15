@@ -3,11 +3,11 @@
 // read, the update card, the cache, and an install's state.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { HISTORY_SHOWN, asRecord, historyFileNames, liveFileNames, scenesOnFrom, slim } from "../mod/data.js";
+import { HISTORY_SHOWN, asRecord, historyFileNames, liveFileNames, scenesOnFrom, slim } from "../mods/kessel/data.js";
 import {
   INSTALLED_SHOWN_MS, INSTALL_STALE_MS, KEYS, LOCKED, STOPPED, UPDATE, buttonsKey, cardDismissedFrom, changedCheck, checksOnFrom, checksValue,
   enterButton, heroHeight, installStateOf, installingRecord, isMainButton, parseCache, updateCardFor, updateDialogSize, updateKey, validChecked, wantsLocalRefresh,
-} from "../mod/update.js";
+} from "../mods/kessel/update.js";
 
 test("liveFileNames: <terminal>.json only, never a temp file, a dotfile or a folder", () => {
   assert.deepEqual(liveFileNames(["t1.json", "t_2-x.json", ".t3.json", "t4.json.tmp", "history", "t5.JSON", "a b.json"]), ["t1.json", "t_2-x.json"]);

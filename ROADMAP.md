@@ -23,7 +23,8 @@
 | Discord notices: "kessel updated" with the PRs merged since the last green push to `main`, and red CI on `main` with its failed job and step, from the shared notices workflow | Merged in #16 |
 | Running a team: a README section and ready-to-paste instructions for an architect and its engineers (`docs/agents/`); another agent's `hc send` no longer takes a handoff down; a `⏸ Wait:` after the last command is a closing wait row | Merged in #17 |
 | A long `hc send`, which arrives wrapped in a `<pasted_content …>` tag, no longer takes a handoff down | Merged in #18 |
-| The README says when the update card and the ⬆ kessel button show: only for an update not yet pulled, so not in a clone kept current by hand; with the steps to see them | On `bb/update-docs-truth` |
+| The README says when the update card and the ⬆ kessel button show: only for an update not yet pulled, so not in a clone kept current by hand; with the steps to see them | Merged in #19 |
+| Listed in the Herdr gallery: the mod moved to `mods/kessel/` (`mod` stays as a link, so older installs load and update), a `RECIPE.md` that installs the hook too, a `keys.json` snippet, and a `preview.png` poster remade by `scripts/preview/make-preview.sh` | On `bb/gallery-listing` |
 | A reply covering several apps opens one handoff per app, split at each banner | Proposed, not briefed |
 | herdr-scruffy draws any running mod's strip buttons, as it does `kit.addon.runOpen`, so kessel needn't be listed in `addons` | Needs a change in herdr-scruffy |
 | Herdr tells a mod its notifications (a `notifications()` list or an event), or takes a place option for their stack, so kessel needn't ask `herdr-app status` | Needs a change in Herdr |

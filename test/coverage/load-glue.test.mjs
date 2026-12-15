@@ -5,6 +5,6 @@ import assert from "node:assert/strict";
 
 test("the Herdr glue loads, so coverage counts every file", async () => {
   for (const f of ["main.js", "ui.js", "store.js", "updater.js"]) {
-    assert.ok(await import(`../../mod/${f}`), f);
+    assert.ok(await import(`../../mods/kessel/${f}`), f);
   }
 });

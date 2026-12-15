@@ -19,6 +19,6 @@
     "noEmit": true
   },
   "files": [
-    "mod/data.js", "mod/look.js", "mod/plan.js", "mod/runcards.js", "mod/update.js", "mod/view.js"
+    "mods/kessel/data.js", "mods/kessel/look.js", "mods/kessel/plan.js", "mods/kessel/runcards.js", "mods/kessel/update.js", "mods/kessel/view.js"
   ]
 }

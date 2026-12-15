@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readHandoff } from "../mod/data.js";
+import { readHandoff } from "../mods/kessel/data.js";
 
 const HOOK = fileURLToPath(new URL("../hook/save-handoff.mjs", import.meta.url));
 const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");

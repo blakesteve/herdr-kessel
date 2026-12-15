@@ -14,6 +14,8 @@ export const CHECK_EVERY_MS = 6 * 3600 * 1000;
 export const RETRY_EVERY_MS = 3600 * 1000;
 export const FETCH_TIMEOUT_MS = 20_000;
 export const GIT_TIMEOUT_MS = 10_000;
+/** The mod's folder in the repo. `mod`, its folder before, is a link to it, so installs linked there still load and update. */
+export const MOD_DIR = "mods/kessel/";
 export const INSTALL_TIMEOUT_MS = 60_000;
 /** How many commit subjects the dialog lists; the rest show as "and N more". */
 export const CHANGES_SHOWN = 8;
@@ -95,15 +97,17 @@ async function ask(git, args, timeout = GIT_TIMEOUT_MS) {
 
 /**
  * The kessel clone git runs in, or null when there isn't one. git runs from
- * the mod's own link, so the folder it's in must be the repo's `mod/`, and
- * the repo must hold the hook: a mod copied by hand into a folder some other
- * repo tracks (dotfiles keeping ~/.config) is not a kessel clone.
+ * the mod's own link, so the folder it's in must be the repo's `mods/kessel/`
+ * (git names the real folder, so a link made to the repo's older `mod/`, now
+ * a link to `mods/kessel/`, lands there too), and the repo must hold the
+ * hook: a mod copied by hand into a folder some other repo tracks (dotfiles
+ * keeping ~/.config) is not a kessel clone.
  * @param {Git} git
  */
 export async function kesselRoot(git) {
   const top = await ask(git, ["rev-parse", "--show-toplevel"]);
   const prefix = await ask(git, ["rev-parse", "--show-prefix"]);
-  if (top == null || prefix?.trim() !== "mod/") return null;
+  if (top == null || prefix?.trim() !== MOD_DIR) return null;
   if ((await ask(git, ["cat-file", "-e", "HEAD:hook/save-handoff.mjs"])) == null) return null;
   return top.trim();
 }
@@ -158,7 +162,7 @@ export async function standing(git) {
   // origin/main's own history only (--first-parent): a merged PR is its merge, not its inner commits too.
   const log = (await ask(git, ["log", "--first-parent", `--format=${LOG_FORMAT}`, `${from}..${target}`])) ?? "";
   const { changes, total } = changesFromLog(log);
-  const files = (await ask(git, ["diff", "--name-only", "--no-renames", from, target])) ?? "mod/";
+  const files = (await ask(git, ["diff", "--name-only", "--no-renames", from, target])) ?? MOD_DIR;
   return { kind: "ready", from, target, behind, changes, total, restart: needsRestart(files) };
 }
 
@@ -267,7 +271,7 @@ export async function install(git, ready, onStep = () => {}) {
  * @param {string} files `git diff --name-only`
  */
 export function needsRestart(files) {
-  return files.split("\n").some((f) => f.trim().startsWith("mod/"));
+  return files.split("\n").some((f) => f.trim().startsWith(MOD_DIR) || f.trim() === "mod" || f.trim().startsWith("mod/"));
 }
 
 /** `path` with the home folder written `~`. @param {string} path @param {string} home */

@@ -5,9 +5,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   NOTE_MEASURE, OVERLAY, TOAST, clipToLines, frontHeight, noteClipped, noteText, overlayHeight, toastSlot, toastSlotHeight, wrappedLines,
-} from "../mod/data.js";
-import { noteView, toastNote } from "../mod/view.js";
-import { canToggleNote, noteOpen, overlayKey, toggleNote } from "../mod/plan.js";
+} from "../mods/kessel/data.js";
+import { noteView, toastNote } from "../mods/kessel/view.js";
+import { canToggleNote, noteOpen, overlayKey, toggleNote } from "../mods/kessel/plan.js";
 
 const LONG = "Moved every decision out of the demo app's glue into pure modules: main.js, ui.js, store.js and updater.js now only "
   + "call the runtime, and plan.js and view.js hold what they decided, with a test for each rule. The coverage run counts every file, "

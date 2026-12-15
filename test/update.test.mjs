@@ -4,7 +4,7 @@ import {
   CHECK_EVERY_MS, FETCH_TIMEOUT_MS, LOCKED, OUTPUT_MAX, RETRY_EVERY_MS, cardWords, change, check, checkLocal, dialogWords, due, install,
   changeCount, changesFromLog, installSteps, landedLead, needsRestart, outputOf, stoppedAt, tilde,
   MOVE_FETCH_MS, afterHeadsMove,
-} from "../mod/update.js";
+} from "../mods/kessel/update.js";
 
 const A = "a".repeat(40);
 const B = "b".repeat(40);
@@ -24,7 +24,7 @@ function fakeGit(state = {}) {
   const s = {
     root: "/home/u/herdr-kessel", fetch: "ok", ahead: 0, behind: 2, branch: "main", status: "",
     head: A, origin: B, log: "feat(kessel): a faster toast (#3)\nfix(hook): read the banner\n", diff: "hook/save-handoff.mjs\n",
-    merge: "ok", prefix: "mod/", hook: true, statusFails: false, ...state,
+    merge: "ok", prefix: "mods/kessel/", hook: true, statusFails: false, ...state,
   };
   const calls = [];
   const ok = (stdout) => Promise.resolve({ code: 0, stdout });
@@ -70,8 +70,8 @@ test("newer: commits on origin/main the clone lacks are an update, with their su
   assert.equal(c.root, "/home/u/herdr-kessel");
 });
 
-test("newer: a change under mod/ means a Herdr restart, and the dialog says so before install", async () => {
-  const c = await check(fakeGit({ diff: "README.md\nmod/ui.js\n" }).git);
+test("newer: a change under mods/kessel/ means a Herdr restart, and the dialog says so before install", async () => {
+  const c = await check(fakeGit({ diff: "README.md\nmods/kessel/ui.js\n" }).git);
   assert.equal(c.restart, true);
   assert.ok(dialogWords({ check: c }).lines.some((l) => l.includes("Restart Herdr afterward")));
   const quiet = await check(fakeGit().git);
@@ -86,7 +86,7 @@ test("same: nothing on origin/main the clone lacks is up to date, and shows no c
 });
 
 test("local changes: it says so and won't touch the clone", async () => {
-  const c = await check(fakeGit({ status: " M mod/ui.js\n" }).git);
+  const c = await check(fakeGit({ status: " M mods/kessel/ui.js\n" }).git);
   assert.equal(c.kind, "refused");
   assert.equal(c.reason, "changes");
   const w = dialogWords({ check: c, home: "/home/u" });
@@ -160,7 +160,7 @@ test("git status that doesn't answer is no verdict, not local changes", async ()
   assert.equal((await check(fakeGit({ statusFails: true }).git)).kind, "offline");
 });
 
-test("the restart check lists a rename as both paths, so a file moved out of mod/ counts", async () => {
+test("the restart check lists a rename as both paths, so a file moved out of mods/kessel/ counts", async () => {
   const f = fakeGit();
   await check(f.git);
   const diff = f.calls.find((x) => x.args[0] === "diff");
@@ -234,10 +234,21 @@ test("due: rarely, sooner after a failed fetch, never when off, and on a clock s
   assert.equal(due(now, { at: now + 1000, result: { kind: "current" } }, true), true);
 });
 
-test("needsRestart: only mod/ changes need one", () => {
+test("needsRestart: only the mod's changes need one", () => {
   assert.equal(needsRestart("hook/save-handoff.mjs\nREADME.md\n"), false);
-  assert.equal(needsRestart("README.md\nmod/fonts/Inter-Bold.ttf\n"), true);
+  assert.equal(needsRestart("README.md\nmods/kessel/fonts/Inter-Bold.ttf\n"), true);
+  assert.equal(needsRestart("mods/other/main.js\nmodsx/kessel/a.js\n"), false);
+  // The move from mod/ to mods/kessel/: the old files go and the link to the new folder arrives.
+  assert.equal(needsRestart("mod/ui.js\n"), true);
+  assert.equal(needsRestart("mod\n"), true);
   assert.equal(needsRestart(""), false);
+});
+
+test("the clone: the mod's folder is mods/kessel/, and the older mod/ no longer counts", async () => {
+  assert.equal((await check(fakeGit().git)).kind, "ready");
+  // git names the real folder: a link made to mod/ resolves to mods/kessel/, so mod/ itself never shows.
+  assert.equal((await check(fakeGit({ prefix: "mod/" }).git)).kind, "none");
+  assert.equal((await check(fakeGit({ prefix: "mods/other/" }).git)).kind, "none");
 });
 
 test("words: plain about what is waiting and what installing does", async () => {
@@ -343,7 +354,7 @@ test("installSteps: kessel's words for each, with what the step is doing", () =>
 });
 
 test("dialogWords: the install's steps while it runs, then landed, with Restart when it needs one", async () => {
-  const c = await check(fakeGit({ diff: "mod/ui.js\n" }).git);
+  const c = await check(fakeGit({ diff: "mods/kessel/ui.js\n" }).git);
   const w = dialogWords({ check: c, installing: "fetch", home: "/home/u" });
   assert.equal(marks(w.steps), "now todo todo");
   assert.deepEqual([w.from, w.to], ["aaaaaaa", "bbbbbbb"]);

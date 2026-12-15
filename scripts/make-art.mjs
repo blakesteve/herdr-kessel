@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Draws the update dialog's motion art as SVG files in mod/art/, from code
+// Draws the update dialog's motion art as SVG files in mods/kessel/art/, from code
 // and a seeded random number generator, like the scenes (MIT, with the code):
 //
 // - ring.svg: the current step's ring, an open arc the dialog spins.
@@ -79,7 +79,7 @@ export const ART = {
 };
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const out = join(dirname(fileURLToPath(import.meta.url)), "..", "mod", "art");
+  const out = join(dirname(fileURLToPath(import.meta.url)), "..", "mods", "kessel", "art");
   mkdirSync(out, { recursive: true });
   for (const [name, draw] of Object.entries(ART)) writeFileSync(join(out, `${name}.svg`), draw());
 }

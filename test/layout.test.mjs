@@ -10,9 +10,9 @@ import { register } from "node:module";
 
 register(new URL("./layout/hooks.mjs", import.meta.url));
 const { heightOf } = await import("./layout/gpui.mjs");
-const { overlayCard, toastStack } = await import("../mod/ui.js");
-const { afterCopy, overlayHeight, progressOf, toastHeight } = await import("../mod/data.js");
-const { PALETTE } = await import("../mod/look.js");
+const { overlayCard, toastStack } = await import("../mods/kessel/ui.js");
+const { afterCopy, overlayHeight, progressOf, toastHeight } = await import("../mods/kessel/data.js");
+const { PALETTE } = await import("../mods/kessel/look.js");
 
 const F = { ui: "Inter", mono: "Mono" };
 const noop = () => {};

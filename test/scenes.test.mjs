@@ -4,9 +4,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { BODY_GLASS, GLASS, SCENES as NAMES, heroVeil } from "../mod/data.js";
-import { UPDATE, heroHeight } from "../mod/update.js";
-import { PALETTE } from "../mod/look.js";
+import { BODY_GLASS, GLASS, SCENES as NAMES, heroVeil } from "../mods/kessel/data.js";
+import { UPDATE, heroHeight } from "../mods/kessel/update.js";
+import { PALETTE } from "../mods/kessel/look.js";
 import { SCENES } from "../scripts/make-scenes.mjs";
 
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -28,7 +28,7 @@ const PEAKS = {
 };
 
 // Each layer a card draws on the glass, and the text colors drawn on it
-// (mod/ui.js). A hovered button's text turns soft; a hovered command row
+// (mods/kessel/ui.js). A hovered button's text turns soft; a hovered command row
 // changes only its border, so its text stays on row or accentWash.
 const PAIRS = {
   glass: ["ink", "soft", "muted", "dim", "good", "accentInk", "warm", "goodInk", "warmInk"],
@@ -58,7 +58,7 @@ test("every text color is 4.5:1 or better on each layer it's drawn on, over each
 
 test("each scene's measured patch is for the file as it is now", () => {
   for (const [scene, { sha }] of Object.entries(PEAKS)) {
-    const now = createHash("sha256").update(readFileSync(new URL(`../mod/scenes/${scene}.svg`, import.meta.url))).digest("hex").slice(0, 16);
+    const now = createHash("sha256").update(readFileSync(new URL(`../mods/kessel/scenes/${scene}.svg`, import.meta.url))).digest("hex").slice(0, 16);
     assert.equal(now, sha, `${scene}.svg changed: measure it again with scripts/scene-peaks.swift`);
   }
 });
@@ -66,14 +66,14 @@ test("each scene's measured patch is for the file as it is now", () => {
 test("the scene files are exactly what scripts/make-scenes.mjs draws", () => {
   assert.deepEqual(Object.keys(SCENES).sort(), [...NAMES].sort());
   for (const [name, draw] of Object.entries(SCENES)) {
-    const file = readFileSync(new URL(`../mod/scenes/${name}.svg`, import.meta.url), "utf8");
+    const file = readFileSync(new URL(`../mods/kessel/scenes/${name}.svg`, import.meta.url), "utf8");
     assert.equal(file, draw(), `${name}.svg: rerun node scripts/make-scenes.mjs`);
   }
 });
 
 test("each scene is self-contained vector art: no raster, no outside reference", () => {
   for (const name of NAMES) {
-    const file = readFileSync(new URL(`../mod/scenes/${name}.svg`, import.meta.url), "utf8");
+    const file = readFileSync(new URL(`../mods/kessel/scenes/${name}.svg`, import.meta.url), "utf8");
     assert.doesNotMatch(file, /<image|href=|data:|https?:\/\/(?!www\.w3\.org\/2000\/svg)/);
   }
 });
@@ -98,7 +98,7 @@ test("the update dialog's body: the nebula behind it under a card's glass or mor
 });
 
 test("every port a run can land at is a measured scene, so Landed's words read over it as over the maw", async () => {
-  const { PORTS, DEPARTURE } = await import("../mod/motion.js");
+  const { PORTS, DEPARTURE } = await import("../mods/kessel/motion.js");
   for (const scene of [DEPARTURE, ...PORTS]) assert.ok(scene in PEAKS, `${scene} has no measured patch`);
   // Landed's words sit on the header's veil, a card's glass or more, which the contrast test measures over each patch.
   assert.ok(heroHeight("done") > UPDATE.heroText);

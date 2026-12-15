@@ -1,4 +1,4 @@
-// The update dialog's timing (mod/motion.js): what shows when, and which
+// The update dialog's timing (mods/kessel/motion.js): what shows when, and which
 // motion runs at each moment. Pure functions of a timeline and a clock.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -7,9 +7,9 @@ import {
   DRIFT, DWELL, EASES, ENTER_MS, FLASH_MS, RESUME_MS, RUN_KEPT_MS, outputHeight, SHAKE, SPIN_MS, addEvent, bodyBeats, arrivedAt, bodyKey, endOf, entering, travelState,
   DEPARTURE, MAW_AWAY, PORTS, PORT_FAR, STREAKS, STREAK_FADE_MS, STREAK_OUT, STREAK_REST, TRAVEL, VANISH_X, destination, mawLook, portLook, scaleAbout, streakLook,
   keptRun, momentOf, nextChangeIn, present, runTook, shakeOffset,
-} from "../mod/motion.js";
+} from "../mods/kessel/motion.js";
 import { ART } from "../scripts/make-art.mjs";
-import { SCENES as SCENE_NAMES } from "../mod/data.js";
+import { SCENES as SCENE_NAMES } from "../mods/kessel/data.js";
 
 // An install that ran in 300 ms: fetch at 0, jump at 100, reload at 200, done at 300.
 const quick = [{ at: 0, step: "fetch" }, { at: 100, step: "jump" }, { at: 200, step: "reload" }, { at: 300, end: "done" }];
@@ -260,7 +260,7 @@ test("destination: the target commit picks the port, the same one each time, nev
 
 test("the motion art is exactly what scripts/make-art.mjs draws, and self-contained vector art", () => {
   for (const [name, draw] of Object.entries(ART)) {
-    const file = readFileSync(new URL(`../mod/art/${name}.svg`, import.meta.url), "utf8");
+    const file = readFileSync(new URL(`../mods/kessel/art/${name}.svg`, import.meta.url), "utf8");
     assert.equal(file, draw(), `${name}.svg: rerun node scripts/make-art.mjs`);
     assert.doesNotMatch(file, /<image|href=|data:|https?:\/\/(?!www\.w3\.org\/2000\/svg)/);
   }

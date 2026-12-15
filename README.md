@@ -54,12 +54,31 @@ leaves it up.
 You need Herdr (the app, with `herdr-app` on your `PATH`), Node 18 or later,
 and Claude Code. kessel has no dependencies and no build step.
 
+From the [Herdr gallery](https://herdr.dev/mods/blakesteve/herdr-kessel/),
+tell your agent:
+
+```text
+Read ~/.config/herdr-app/AGENTS.md, then add this mod: herdr.dev/mods/blakesteve/herdr-kessel
+```
+
+The gallery's usual install copies `mods/kessel/` into Herdr. kessel needs a
+clone instead, for its hook and its updates, so its [`RECIPE.md`](RECIPE.md)
+has the agent do the steps below, after telling you what kessel runs, what it
+reaches on the network and which files it reads. The repo's root is the
+gallery's folder: `mods/kessel/`, `RECIPE.md`, `preview.png` and `keys.json`
+(the hotkey, merged into yours). By hand:
+
 1. Clone it and link the mod into Herdr:
 
    ```sh
    git clone https://github.com/blakesteve/herdr-kessel.git
-   ln -s "$PWD/herdr-kessel/mod" ~/.config/herdr-app/mods/kessel
+   ln -s "$PWD/herdr-kessel/mods/kessel" ~/.config/herdr-app/mods/kessel
    ```
+
+   The mod lives in `mods/kessel/`, the folder the Herdr gallery expects. A
+   link made before it moved there, to the clone's `mod`, keeps working:
+   `mod` is now a link to `mods/kessel`, so that install still loads and
+   updates.
 
 2. Add the hook to `~/.claude/settings.json`, under `hooks`, twice: as one more
    `Stop` entry and one more `UserPromptSubmit` entry, beside any you have (use
@@ -94,7 +113,7 @@ and Claude Code. kessel has no dependencies and no build step.
    then reopens on every start. It belongs to the layout it was started in:
    switch layouts and press ⌘⇧O once there too.
 
-kessel ships Inter (SIL OFL) in `mod/fonts/`. Herdr loads a mod's fonts when it
+kessel ships Inter (SIL OFL) in `mods/kessel/fonts/`. Herdr loads a mod's fonts when it
 starts, so the toast takes Inter from the next start; until then it uses your
 UI font, else Geist.
 
@@ -255,7 +274,7 @@ To set one up:
   command ends (it starts `[herdr-kit] ▶ Run`) isn't a reply, so the handoff
   stays. It always exits 0, and it never blocks Claude. Everything it
   writes stays in `~/.config/herdr-kessel/`, never in the clone.
-- **The mod** (`mod/`) watches that folder. Its watcher keeps one toast window
+- **The mod** (`mods/kessel/`) watches that folder. Its watcher keeps one toast window
   in the bottom right in step with what should show; the overlay is a dialog.
   A handoff hides once you dismiss it or its file goes. The agent's status in
   Herdr plays no part, so a turn a background task or subagent starts doesn't
@@ -346,7 +365,7 @@ date with `origin/main`. It does that for you, and only when you say so.
   second), so an install that takes a quarter second still reads as a run.
 - **It feels like travel.** A nebula drifts slowly behind the whole
   dialog, under glass. The jump takes about a second and a half
-  (`mod/motion.js` TRAVEL):
+  (`mods/kessel/motion.js` TRAVEL):
   - **Departure** (about 0.4 s): the maw grows and slides out of the header
     past you, and the stars set off from a vanishing point.
   - **Hyperspace** (about 0.7 s): four layers of streaks, far to near, each
@@ -365,7 +384,7 @@ date with `origin/main`. It does that for you, and only when you say so.
   state shows as it ends, and the steps still show in turn.
 - **It keeps going.** Closing the dialog doesn't stop an install. A dialog
   opened again, or reloaded by the install itself (Herdr reloads kessel when
-  an update rewrites `mod/`), picks the run up where it was, jump and all.
+  an update rewrites `mods/kessel/`), picks the run up where it was, jump and all.
   Enter takes the main button (not in the moment the buttons change, so a
   double press can't install by accident); Esc closes.
 - **It always fits its window.** The dialog keeps one size. If an older
@@ -377,14 +396,16 @@ date with `origin/main`. It does that for you, and only when you say so.
   says in plain words what happened and whether the clone changed, shows
   what git said, and offers **Try again**, which checks afresh and installs
   what it finds.
-- **It only checks a kessel clone.** The repo must be the one whose `mod/` the
-  link points into and must hold the hook, so a mod copied into a folder some
-  other repo tracks (dotfiles keeping `~/.config`) is never offered an update.
+- **It only checks a kessel clone.** The repo must be the one whose
+  `mods/kessel/` the link points into (through `mod`, for an older link) and
+  must hold the hook, so a mod copied into a folder some other repo tracks
+  (dotfiles keeping `~/.config`) is never offered an update, and neither is a
+  copy outside any repo, as the gallery's usual install makes.
 - **It never touches a clone that's yours to sort out.** With local changes,
   on a branch other than `main`, or with commits `main` doesn't have, it says
   so and stops, without listing commits.
 - **The hook** takes the update from its next run. **The toast and overlay**
-  keep their code until Herdr restarts, so when an update changes `mod/`, the
+  keep their code until Herdr restarts, so when an update changes `mods/kessel/`, the
   dialog offers **Restart Herdr** (your agents keep running).
 
 An update changes only the clone. It never edits your Claude settings or
@@ -502,10 +523,11 @@ herdr-scruffy, kessel writes none of these keys.
 
 ```sh
 npm test                           # node --test: every test, no dependencies
-npm run coverage                   # the tests again, with coverage of every mod/ and hook/ file, and its floor
-node scripts/make-scenes.mjs       # redraw mod/scenes/*.svg from code
-node scripts/make-art.mjs          # redraw mod/art/*.svg (the step ring and the four layers of hyperspace streaks) from code
+npm run coverage                   # the tests again, with coverage of every mods/kessel/ and hook/ file, and its floor
+node scripts/make-scenes.mjs       # redraw mods/kessel/scenes/*.svg from code
+node scripts/make-art.mjs          # redraw mods/kessel/art/*.svg (the step ring and the four layers of hyperspace streaks) from code
 swift scripts/make-social-preview.swift  # macOS: redraw docs/assets/social-preview.png, the repo's 1280x640 social preview
+scripts/preview/make-preview.sh    # macOS: remake preview.png, the Herdr gallery poster (the real overlay, shot in a throwaway Herdr)
 npm run typecheck                  # tsc over the whole mod, against Herdr's own .d.ts files
 npm run typecheck:ci               # tsc over the mod's pure modules only, as CI runs it
 npm run check                      # herdr-app check on the installed mod
@@ -518,20 +540,20 @@ The tests use Node's own runner, so there's nothing to install. They test
 kessel's decisions, not Herdr: every rule lives in a module with no Herdr
 import, and a test imports it directly.
 
-- `mod/data.js`: handoffs, copy progress, waits, dismissals, sizes.
-- `mod/view.js`: what the toast and overlay say, and which row and wait are lit.
-- `mod/plan.js`: what the watcher, the overlay and the update dialog decide:
+- `mods/kessel/data.js`: handoffs, copy progress, waits, dismissals, sizes.
+- `mods/kessel/view.js`: what the toast and overlay say, and which row and wait are lit.
+- `mods/kessel/plan.js`: what the watcher, the overlay and the update dialog decide:
   sizes, folder changes, the toast window, paging, palette commands and keys,
   and which role a copy plays.
-- `mod/update.js`: the updater's checks, its install's steps, its rules and
+- `mods/kessel/update.js`: the updater's checks, its install's steps, its rules and
   its dialog's words.
-- `mod/place.js`: where the toast sits around Herdr's notifications, and how
+- `mods/kessel/place.js`: where the toast sits around Herdr's notifications, and how
   often the watcher asks how many show.
-- `mod/motion.js`: the update dialog's timing.
-- `mod/runcards.js`: herdr-scruffy's Run cards.
-- `mod/strip.js`: kessel's button on herdr-scruffy's strip: when it shows,
+- `mods/kessel/motion.js`: the update dialog's timing.
+- `mods/kessel/runcards.js`: herdr-scruffy's Run cards.
+- `mods/kessel/strip.js`: kessel's button on herdr-scruffy's strip: when it shows,
   publishing and clearing it, and the presses it answers.
-- `mod/look.js`, and the hook's `hook/parse.mjs` and `hook/save-handoff.mjs`.
+- `mods/kessel/look.js`, and the hook's `hook/parse.mjs` and `hook/save-handoff.mjs`.
 
 What isn't tested is the Herdr glue: `main.js`, `ui.js`, `store.js` and
 `updater.js`, which open windows, read and write shared state and files,
@@ -539,7 +561,7 @@ draw with gpui-kit, and run git. They hold no decisions of their own; that's
 the rule for changing them. A change that adds one puts it in a pure module,
 with a test.
 
-`npm run coverage` counts every file under `mod/` and `hook/`. Node lists
+`npm run coverage` counts every file under `mods/kessel/` and `hook/`. Node lists
 only the files a test loads, and the glue imports Herdr's modules, which
 exist only inside Herdr. So for this run alone, `test/coverage/stub-herdr.mjs`
 lets Node load the glue: each Herdr name is a stub that throws if called.
@@ -588,7 +610,7 @@ The update dialog's motion follows one rule, the lesson of the Landed
 freeze: nothing re-arms a timer on render. Each motion is either native
 (a transition, a loop or a spin, which Herdr runs only while the dialog is
 drawn) or a one-shot timer set when the dialog's state changes, never in
-`render`. The install's steps play from a timeline (`mod/motion.js`): what
+`render`. The install's steps play from a timeline (`mods/kessel/motion.js`): what
 shows at a moment is a pure function of the steps seen and the clock, the
 dialog sets one timer for the next change and none once the run has landed,
 and a closed dialog cancels it. The timeline is pure and tested, as is every
@@ -613,4 +635,4 @@ The test fixtures are invented handoffs for a made-up app, laid out as real ones
 ## License
 
 MIT, © kessel contributors. Inter is © The Inter Project Authors, under the
-SIL Open Font License 1.1 (`mod/fonts/OFL.txt`).
+SIL Open Font License 1.1 (`mods/kessel/fonts/OFL.txt`).

@@ -1,4 +1,4 @@
-// A space's logo (mod/icons.js): where it's looked for and in what order, the
+// A space's logo (mods/kessel/icons.js): where it's looked for and in what order, the
 // deep ranking, the cache name, the kit's settings, which folders are due a
 // look, and the letter tile whenever anything is missing or wrong.
 import { test } from "node:test";
@@ -8,7 +8,7 @@ import { homedir } from "node:os";
 import {
   COPY_ICON, FAVICON_DIRS, FAVICON_NAMES, FIND_ICON, ICON_PATHSPECS, LOGOS_KEY, LOGO_EVERY_MS, deepIcons, faviconCandidates, faviconFile,
   OWN_APP, findLogo, sameLogos, fnv, ownMark, tileImage, foundIcon, iconMapPath, logoFor, logoSettings, logosDue, mappedIcon, parseIconMap, repoOf,
-} from "../mod/icons.js";
+} from "../mods/kessel/icons.js";
 
 const HOME = "/home/u";
 
@@ -152,7 +152,7 @@ test("answers from the shell: found icons and repos", () => {
  */
 function fakeExec({ top = "/r/demo-app", common = "/r/demo-app/.git", files = {}, tracked = [], copyOk = true, repo = true } = {}) {
   const calls = [];
-  /** @type {import("../mod/icons.js").Exec} */
+  /** @type {import("../mods/kessel/icons.js").Exec} */
   const exec = async (command, args, options) => {
     calls.push({ command, args, options });
     if (command === "git" && args[0] === "rev-parse") return repo ? { code: 0, stdout: `${top}\n${common}\n` } : { code: 128, stdout: "" };
@@ -229,7 +229,7 @@ test("kessel's own mark: the variant that reads on the card behind it", () => {
   assert.equal(ownMark(undefined), "mods/kessel/art/kessel-mark-dark.png");
   // Both ship with the mod, as PNGs, square.
   for (const v of ["dark", "light"]) {
-    const png = readFileSync(new URL(`../mod/art/kessel-mark-${v}.png`, import.meta.url));
+    const png = readFileSync(new URL(`../mods/kessel/art/kessel-mark-${v}.png`, import.meta.url));
     assert.equal(png.subarray(1, 4).toString(), "PNG", v);
     assert.equal(png.readUInt32BE(16), png.readUInt32BE(20), v);
   }
