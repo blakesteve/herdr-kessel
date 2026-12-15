@@ -4,18 +4,20 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readHandoff } from "../mods/kessel/data.js";
 
 const HOOK = fileURLToPath(new URL("../hook/save-handoff.mjs", import.meta.url));
 const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
 
-/** Runs the hook with a fresh HOME; returns its exit code and what it wrote. */
-function run(input, env = {}) {
+/** Runs the hook with a fresh HOME (`seed` may put files in it first); returns its exit code and what it wrote. */
+function run(input, env = {}, seed = (/** @type {string} */ _home) => {}) {
   const home = mkdtempSync(join(tmpdir(), "kessel-"));
   try {
-    const clean = { PATH: process.env.PATH, HOME: home, ...env };
+    seed(home);
+    // No herdr-app on the PATH: the hook must not ask a running Herdr for its spaces.
+    const clean = { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, HOME: home, ...env };
     const r = spawnSync(process.execPath, [HOOK], {
       input: typeof input === "string" ? input : JSON.stringify(input), env: clean, encoding: "utf8",
     });
@@ -56,8 +58,8 @@ test("the file is a record the mod reads, with every command intact", () => {
   }
 });
 
-test("no banner: writes nothing", () => {
-  const r = run(stop(fixture("no-banner.md")), { HC_TERMINAL_ID: "t4" });
+test("no banner and no command to run: writes nothing", () => {
+  const r = run(stop("Done. The tests pass, and `git pull` brings the fix in when you want it."), { HC_TERMINAL_ID: "t4" });
   assert.equal(r.code, 0);
   assert.deepEqual(r.files, []);
 });
@@ -140,15 +142,42 @@ test("without last_assistant_message it reads the transcript, and takes the mode
   }
 });
 
-test("the branch comes from the cwd's git HEAD", () => {
-  const dir = mkdtempSync(join(tmpdir(), "kessel-git-"));
+test("the branch comes from the cwd's git HEAD, in a repo named for the banner's app", () => {
+  const tmp = mkdtempSync(join(tmpdir(), "kessel-git-"));
+  const dir = join(tmp, "demo-app");
   try {
-    mkdirSync(join(dir, ".git"));
+    mkdirSync(join(dir, ".git"), { recursive: true });
     writeFileSync(join(dir, ".git", "HEAD"), "ref: refs/heads/demo/demo\n");
     mkdirSync(join(dir, "src"));
     const r = run(stop(fixture("a-sent.md"), { cwd: join(dir, "src") }), { HC_TERMINAL_ID: "t2" });
-    assert.equal(JSON.parse(r.read("t2.json")).branch, "demo/demo");
+    const h = JSON.parse(r.read("t2.json"));
+    assert.equal(h.branch, "demo/demo");
+    assert.deepEqual(h.apps, [{ name: "demo-app", folder: join(dir, "src") }]);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+/** A banner handoff in history from session `session`, as the hook keeps one. */
+const bannerHistory = (session, banner = true) => (home) => {
+  const hist = join(home, ".config", "herdr-kessel", "history");
+  mkdirSync(hist, { recursive: true });
+  writeFileSync(join(hist, "000000000000001-t1.json"), JSON.stringify({ v: 1, terminal: "t1", at: 1, app: "demo-app", commands: [], session_id: session, banner }));
+};
+
+test("an engineer's handback (commands, no banner) from a session with no banner history writes nothing", () => {
+  const r = run(stop(fixture("engineer-handback.md")), { HC_TERMINAL_ID: "t2" });
+  assert.equal(r.code, 0);
+  assert.deepEqual(r.files, []);
+  // Another session's banner handoffs don't count for this one, nor this session's own banner-less ones.
+  assert.deepEqual(run(stop(fixture("engineer-handback.md")), { HC_TERMINAL_ID: "t2" }, bannerHistory("other")).files, []);
+  assert.deepEqual(run(stop(fixture("engineer-handback.md")), { HC_TERMINAL_ID: "t2" }, bannerHistory("s1", false)).files, []);
+});
+
+test("a reply without the banner writes from a session that handed off with one before", () => {
+  const r = run(stop(fixture("engineer-handback.md")), { HC_TERMINAL_ID: "t1" }, bannerHistory("s1"));
+  const h = JSON.parse(r.read("t1.json"));
+  assert.equal(h.banner, false);
+  assert.equal(h.commands.length, 4);
+  assert.equal(h.app, "demo-app");
 });

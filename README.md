@@ -134,12 +134,15 @@ command, copy all) can be bound too, for example
 
 ## The handoff format
 
-kessel shows a message only when it is laid out like this. Any agent can adopt
+kessel reads a message best when it is laid out like this. Any agent can adopt
 it: put it in the agent's instructions. With several agents, only the one that
 hands you commands uses the banner; see [Running a team](#running-a-team).
 
-1. **The first line, alone:** the banner, with nothing above it.
-   `━━━━ HANDOFF · <app> ━━━━`
+1. **The banner, on top:** `━━━━ HANDOFF · <app> ━━━━` on a line of its own,
+   first or after an opening sentence or two (any of the first three lines
+   with text, above any command). For several apps, name each:
+   `━━━━ HANDOFF · demo-app + demo-api ━━━━`. The app picks the logo and the
+   branch (see [How it works](#how-it-works)).
 2. **One or two sentences:** what's done, plainly. The first sentence is the
    toast's title.
 3. **The architect, one of two:**
@@ -195,9 +198,45 @@ every command is copied, the first ↵ lights a closing wait the same way. The t
 shows each wait among its first five commands as a row in its place; while the
 next command sits after a wait further down, its subtitle says what it waits on.
 
-A message without the banner is not a handoff, and the hook writes nothing for
-it. Blocks tagged `sh`, `shell` or `zsh` count as commands too; untagged blocks
-and other languages don't.
+kessel reads the format loosely, the way agents slip from it:
+
+- **The banner** can be drawn with other rules (`────`, `════`, `————`,
+  `----`), in any case, with a colon, `•`, `|` or a spaced dash for the dot,
+  with spaces missing or doubled, in bold or under a `##`. A rule of `-` or
+  `=` needs three or more and a separator before the app. Apps split on `+`,
+  `&`, commas and "and"; a name with a space in it ("Demo App") stays whole.
+  A second banner further down adds its app to the handoff.
+- **A wait written as prose:** a short line ending in a colon, right above a
+  command (a block, or a line of inline code), after one, that opens with "Once", "After", "When", "As soon as",
+  "Wait for" or "Then, once", or says CI or the checks pass ("Once CI is
+  green:", "After the PR merges:", "CI green, then:"). It's a wait like a
+  `⏸ Wait:` line, so Copy all stops there. "Here's the release:" and "Then
+  run:" aren't waits.
+- **Several commands in one block** each get a row: `$ ` prompts come off,
+  and comment and blank lines drop. In a block with prompts, a line without
+  one is output and drops too. A comment that reads as a wait (`# wait for
+  CI green`) is a wait. A line continued with `\`, `&&`, `||` or `|`, a
+  quote or `$(` over several lines, and a heredoc stay one command. A block
+  with a loop, an `if` or a function stays one command, as written. Blocks
+  tagged `sh`, `shell` or `zsh` hold commands too, and so does an untagged
+  one when each line has a `$ ` prompt or starts with `git`, `gh`, `npm`,
+  `npx`, `herdr-app`, `hc` or `cd` into a path.
+- **A line that is only an inline command** (`` `cd ~/code/demo-app && git
+  switch dev` ``, maybe after a list marker) is a command, when it starts
+  with `cd` into a path from `~/` or `/`, or one of those programs. A command
+  named in a sentence ("clear it with `git pull`") isn't one.
+
+**A reply without the banner** still gets a toast when it holds a command to
+run (a shell block, or a line that is only an inline command) and its session
+has handed off with the banner before, by its copies in history: in practice
+the architect. Any other session needs the banner, so an engineer's handback,
+whose commands its architect reviews first, never shows. Its title is the
+reply's first sentence, and its app is the folder its first `cd` goes into
+(that folder's Herdr space name, else its repo's folder name), else the
+session's folder. It's the quieter kind: it sits behind every handoff with a
+banner, so it never takes the front of the toast from one. A reply with
+neither a banner nor a command to run is not a handoff, and the hook writes
+nothing for it.
 
 ## Running a team
 
@@ -218,13 +257,15 @@ architect's reply: ━━━━ HANDOFF · demo-app ━━━━ ──▶ kesse
 - **Only the architect's message carries the banner.** An engineer ends its
   work with a handback in the same format (the sentences, the architect
   line, the commands, the waits), but without the banner. kessel shows no
-  toast for it; the architect reviews it and hands the commands on under its
-  own banner, so you see each piece of work once.
-- **One banner per reply, on its first line.** kessel reads the app from the
-  first banner and treats any later banner as plain text, so a second app's
-  commands join the same numbered list. When a reply covers several apps,
-  keep them under the one banner and put a `⏸ Wait:` line between them
-  (`⏸ Wait: demo-app is pushed; next, demo-api`), so Copy all stops there.
+  toast for it, since its session has never handed off with the banner;
+  the architect reviews it and hands the commands on under its own banner,
+  so you see each piece of work once, reviewed. A reply of the architect's
+  that holds a command but no banner shows as the quieter kind.
+- **One banner per reply, on top.** When a reply covers several apps, name
+  them all in it (`HANDOFF · demo-app + demo-api`): the toast shows each
+  app's logo. Their commands share one numbered list, so put a `⏸ Wait:`
+  line between them (`⏸ Wait: demo-app is pushed; next, demo-api`), and Copy
+  all stops there.
 - **Waits** go on their own `⏸ Wait:` line between two command blocks, or
   after the last to close the list, never inside a fence or a sentence.
 - **Engineers report with `hc send`**, one short line to the architect's pane
@@ -266,8 +307,18 @@ To set one up:
   sessions. It reads the turn's last assistant text (`last_assistant_message`,
   else the tail of the transcript), and when that's a handoff writes
   `~/.config/herdr-kessel/<terminal>.json` atomically: the app, title, summary,
-  the A line or B note, the commands, the branch at the session's folder, the
-  model and the time. It keeps a copy in `~/.config/herdr-kessel/history/`
+  the A line or B note, the commands, the apps with each one's folder, the
+  branch, the model and the time. The banner's app decides the folder, not
+  the session's: an agent's shell can sit in another app's repo, or in no
+  repo. In order, the folder is the session's own when its repo's folder has
+  the app's name; else the folder of the Herdr space named for the app
+  (`herdr-app ls`), else of a space whose folder has its name. Names match
+  apart from case, spaces and dashes, so "Game Verdict" finds a space called
+  `game-verdict`. A space's folder gives way to the session's when both are
+  the same repo (a subfolder or a worktree), so the branch is the one the
+  agent is on. When no folder is found the handoff shows no logo and no
+  branch, never the session's. One app shows its branch; several show none.
+  A banner naming no app keeps the session's folder and branch. It keeps a copy in `~/.config/herdr-kessel/history/`
   (the newest 50 handoffs, none older than 30 days). When you send that agent
   a message (`UserPromptSubmit`), it removes the live file; the copy in
   history stays. A prompt herdr-scruffy types for the agent when a Run card's
@@ -295,8 +346,9 @@ To set one up:
   one counted. kessel allows 70 px a notification, Herdr's own one-line card:
   a notification whose body wraps to more lines can still cover the toast's
   bottom edge. The toast can't be dragged; kessel places it.
-- **Each handoff wears its space's logo.** The tile beside a handoff is the
-  repo's own icon when it has one, the one herdr-scruffy's spaces list shows
+- **Each handoff wears its apps' logos.** The tile beside a handoff is the
+  repo's own icon when it has one, from each app's folder (one tile per app,
+  overlapping, in the banner's order), the one herdr-scruffy's spaces list shows
   in the sidebar, and a colored letter otherwise. kessel looks for it the way
   herdr-scruffy does, in the same order: the file the `space_icons` map in
   `~/.config/herdr-kit/config.json` names for the repo; then `favicon.svg`,
@@ -532,6 +584,7 @@ npm run typecheck                  # tsc over the whole mod, against Herdr's own
 npm run typecheck:ci               # tsc over the mod's pure modules only, as CI runs it
 npm run check                      # herdr-app check on the installed mod
 node scripts/check-clipboard.mjs   # in a running Herdr on macOS: every copy, byte for byte
+node scripts/corpus.mjs            # this machine's replies through the parser; --pin re-pins test/fixtures/corpus/
 ```
 
 ### Tests
@@ -631,6 +684,17 @@ checks that each window kessel opens is exactly as tall as the card drawn in
 it: commands, waits between and closing, the note, the architect line.
 
 The test fixtures are invented handoffs for a made-up app, laid out as real ones are: A and B, a heredoc commit, a 120-character command, a release with two waits, a banner that isn't first, and no banner.
+
+`test/corpus.test.mjs` holds the parser to a pinned corpus in
+`test/fixtures/corpus/`: invented replies shaped like real ones, handoffs and
+replies that must never toast. A change that widens or narrows what parses
+changes a result there. After a deliberate change, `node scripts/corpus.mjs
+--pin` rewrites `expected.json`; read its diff. `node scripts/corpus.mjs` with
+no flag runs this machine's own replies, which stay out of the repo: every
+handoff in `~/.config/herdr-kessel/history/` must parse to the same commands,
+and the turn-final replies in `~/.claude/projects/` are counted by what they
+become, a reply without the banner counted as shown only when its session
+made a banner handoff earlier.
 
 ## License
 
