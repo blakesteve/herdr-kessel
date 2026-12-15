@@ -101,3 +101,9 @@ test("fonts: Inter when loaded, else the UI font, else Geist", () => {
   assert.equal(fontsFor([], { ui_font: "Geist" }).ui, "Geist");
   assert.equal(fontsFor([], {}).ui, "Geist");
 });
+
+test("shown: a reply without a banner sits behind every handoff with one", () => {
+  const h = (terminal, at, banner) => ({ terminal, at, banner });
+  const list = shown([h("t1", 1, true), h("t2", 3, false), h("t3", 2, undefined), h("t4", 4, false)], {});
+  assert.deepEqual(list.map((x) => x.terminal), ["t3", "t1", "t4", "t2"]);
+});

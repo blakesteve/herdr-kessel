@@ -207,14 +207,51 @@ export function ownMark(bg) {
 }
 
 /**
- * What a handoff's tile shows: kessel's mark for its own, else its space's
- * cached logo, else null for the letter tile.
- * @param {{ app: string, cwd?: string | null }} h @param {unknown} logos the shared LOGOS_KEY value @param {string | undefined} bg the card behind it
+ * The folders a handoff's logos come from: each app's the hook found, in the
+ * banner's order (none for an app it didn't find), or for a record from
+ * before it named apps, or a banner naming none, the session's folder.
+ * @param {{ apps?: unknown, cwd?: string | null }} h @returns {string[]}
+ */
+export function logoFolders(h) {
+  const apps = appsOf(h);
+  if (apps) return apps.map((a) => a.folder).filter((f) => typeof f === "string");
+  return typeof h?.cwd === "string" ? [h.cwd] : [];
+}
+
+/**
+ * The apps a record names, each { name, folder }, or null when it names none
+ * (written before apps were, or a banner without an app).
+ * @param {{ apps?: unknown }} h @returns {{ name: string, folder: string | null }[] | null}
+ */
+function appsOf(h) {
+  const apps = h?.apps;
+  if (!Array.isArray(apps) || !apps.length) return null;
+  const ok = apps.filter((a) => a && typeof a.name === "string" && a.name);
+  return ok.length ? ok.map((a) => ({ name: a.name, folder: typeof a.folder === "string" ? a.folder : null })) : null;
+}
+
+/**
+ * What a handoff's tiles show, one per app in the banner's order: { name, image },
+ * the image kessel's mark for kessel itself, else the app's cached logo, else
+ * null for the letter tile. One tile for a record that names no apps, from
+ * the session's folder, as before.
+ * @param {{ app: string, apps?: unknown, cwd?: string | null }} h @param {unknown} logos the shared LOGOS_KEY value
+ * @param {string | undefined} bg the card behind it
+ * @returns {{ name: string, image: string | null }[]}
+ */
+export function tileImages(h, logos, bg) {
+  const apps = appsOf(h);
+  if (!apps) return [{ name: h?.app ?? "", image: h?.app === OWN_APP ? ownMark(bg) : logoFor(logos, h?.cwd) }];
+  return apps.map((a) => ({ name: a.name, image: a.name === OWN_APP ? ownMark(bg) : logoFor(logos, a.folder) }));
+}
+
+/**
+ * What a handoff's first tile shows (tileImages).
+ * @param {{ app: string, apps?: unknown, cwd?: string | null }} h @param {unknown} logos @param {string | undefined} bg
  * @returns {string | null}
  */
 export function tileImage(h, logos, bg) {
-  if (h?.app === OWN_APP) return ownMark(bg);
-  return logoFor(logos, h?.cwd);
+  return tileImages(h, logos, bg)[0].image;
 }
 
 // The first of its arguments that is a file: its path and mtime, one per line. One exec per repo.

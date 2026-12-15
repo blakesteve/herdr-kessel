@@ -46,7 +46,7 @@ import {
 } from "./motion.js";
 import { MOTION, overlayCard, sharingCard, toastStack, updateDialog } from "./ui.js";
 import { BUTTONS_KEY, BUTTON_EVERY_MS, PRESS_KEY, buttonsStep, freshPress, listedAsAddon, stripButton } from "./strip.js";
-import { LOGOS_KEY, findLogo, logoSettings, logosDue, parseIconMap, sameLogos } from "./icons.js";
+import { LOGOS_KEY, findLogo, logoFolders, logoSettings, logosDue, parseIconMap, sameLogos } from "./icons.js";
 import { KEYS, UPDATE, afterHeadsMove, buttonsKey, dialogWords, enterButton, updateCardFor, updateDialogSize } from "./update.js";
 import {
   checkIfDue, checksOn, dismissCard, forgetInstall, heads, installState, installUpdate, lastChecked, loadCache, refreshLocal, setChecks, updateKey,
@@ -377,7 +377,7 @@ export default class Kessel extends View {
             for (const k of Object.keys(logos)) delete logos[k];
             logoConfig = JSON.stringify(set);
           }
-          const due = set.on ? logosDue([...this.records.values()].map((h) => h.cwd), logoAt, Date.now()) : [];
+          const due = set.on ? logosDue([...this.records.values()].flatMap(logoFolders), logoAt, Date.now()) : [];
           if (due.length) {
             const mapText = set.map ? await readTextFile(set.map).catch(() => null) : null;
             const icons = set.map && mapText ? parseIconMap(mapText, set.map, home()) : {};

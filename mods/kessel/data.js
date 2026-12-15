@@ -14,7 +14,9 @@ export const VERSION = 1;
  *   v: number, terminal: string, at: number, app: string, title: string, summary: string,
  *   architect: Architect | null, commands: string[], waits?: Wait[], after: string, source?: "run", runCards?: any[],
  *   cwd: string | null, branch: string | null, model: string | null,
+ *   apps?: AppRef[], banner?: boolean,
  * }} Handoff
+ * @typedef {{ name: string, folder: string | null }} AppRef an app the banner names, and its folder when one was found
  * @typedef {Record<string, number>} Dismissed terminal to the `at` of the handoff dismissed
  * @typedef {{ after: number, text: string }} Wait a stop after command `after`: before the next, or after the last
  * @typedef {{ at: number, next: number, done: number[], seen?: number[] }} Progress
@@ -105,7 +107,8 @@ export function readHandoff(text) {
 }
 
 /**
- * The handoffs to show, newest first: every one not dismissed. When someone
+ * The handoffs to show, those with a banner first, each kind newest first:
+ * every one not dismissed. When someone
  * sends the agent its next message, the hook removes its file, so the
  * agent's status never decides: a turn a background task or subagent starts
  * leaves the toast up.
@@ -113,9 +116,11 @@ export function readHandoff(text) {
  * @param {Dismissed} dismissed
  */
 export function shown(records, dismissed) {
+  // A reply without a banner (only a command to run) is the quieter kind:
+  // it sits behind every handoff with one, so it never takes the front toast from one.
   return records
     .filter((h) => dismissed?.[h.terminal] !== h.at)
-    .sort((a, b) => b.at - a.at);
+    .sort((a, b) => Number(a.banner === false) - Number(b.banner === false) || b.at - a.at);
 }
 
 /** The visible set as one string, to tell when the toast must be redrawn at a new size.

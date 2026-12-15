@@ -1,0 +1,185 @@
+{
+ "h01-banner-first.md": {
+  "banner": true,
+  "apps": [
+   "demo-app"
+  ],
+  "title": "The steep timer stops at zero now, uncommitted on `demo/steep-timer`.",
+  "commands": [
+   "cd ~/Documents/workspace/demo-app",
+   "git add src/timer/SteepTimer.tsx",
+   "git commit -m \"fix(timer): stop the steep timer at zero\"",
+   "git push -u origin demo/steep-timer"
+  ],
+  "waits": []
+ },
+ "h02-opening-sentence.md": {
+  "banner": true,
+  "apps": [
+   "tea-shop"
+  ],
+  "title": "I checked the two new migrations against the code the server runs now.",
+  "commands": [
+   "cd ~/Documents/workspace/tea-shop && git switch main && git pull",
+   "cd ~/Documents/workspace/tea-shop && npm run db:migrate",
+   "cd ~/Documents/workspace/tea-shop && gh release create v1.4.0 --generate-notes"
+  ],
+  "waits": [
+   {
+    "after": 1,
+    "text": "the migration log says both ran."
+   }
+  ]
+ },
+ "h03-two-openers.md": {
+  "banner": true,
+  "apps": [
+   "kettle-ui"
+  ],
+  "title": "The kettle library's 2.1 is merged, and the ticket is closed. **Hold the tea-shop merge.** CI passed on the first commit only; the second still runs.",
+  "commands": [
+   "cd ~/Documents/workspace/kettle-ui && git switch main && git pull"
+  ],
+  "waits": []
+ },
+ "h04-prose-wait.md": {
+  "banner": true,
+  "apps": [
+   "tea-shop"
+  ],
+  "title": "The release PR is ready.",
+  "commands": [
+   "cd ~/Documents/workspace/tea-shop && gh pr create --base main --fill",
+   "cd ~/Documents/workspace/tea-shop && gh pr merge --merge"
+  ],
+  "waits": [
+   {
+    "after": 0,
+    "text": "Once CI is green"
+   }
+  ]
+ },
+ "h05-two-apps.md": {
+  "banner": true,
+  "apps": [
+   "kettle-ui",
+   "tea-shop"
+  ],
+  "title": "Kettle UI 2.1 is out, and the tea shop takes it on its own branch.",
+  "commands": [
+   "cd ~/Documents/workspace/kettle-ui && git switch main && git pull",
+   "cd ~/Documents/workspace/tea-shop && git switch -c demo/kettle-2-1"
+  ],
+  "waits": []
+ },
+ "h06-two-banners.md": {
+  "banner": true,
+  "apps": [
+   "kettle-ui",
+   "tea-shop"
+  ],
+  "title": "Two branches to cut.",
+  "commands": [
+   "cd ~/Documents/workspace/kettle-ui && git switch -c demo/toast-fix",
+   "cd ~/Documents/workspace/tea-shop && git switch -c demo/stats-week"
+  ],
+  "waits": []
+ },
+ "h07-variant-banner.md": {
+  "banner": true,
+  "apps": [
+   "Tea Shop"
+  ],
+  "title": "The menu reads its prices from the new table.",
+  "commands": [
+   "cd ~/Documents/workspace/tea-shop",
+   "git add src/menu.ts",
+   "git commit -m \"feat(menu): read prices from the price table\""
+  ],
+  "waits": []
+ },
+ "h08-release-block.md": {
+  "banner": true,
+  "apps": [
+   "kettle-ui"
+  ],
+  "title": "Release 2.2.0 is ready on `demo/release-2-2-0`.",
+  "commands": [
+   "cd ~/Documents/workspace/kettle-ui",
+   "git add package.json package-lock.json",
+   "git commit -m \"chore(release): 2.2.0\"",
+   "git push -u origin demo/release-2-2-0",
+   "git switch main && git pull",
+   "git tag v2.2.0 && git push origin v2.2.0",
+   "npm publish"
+  ],
+  "waits": [
+   {
+    "after": 3,
+    "text": "After the PR merges"
+   }
+  ]
+ },
+ "h09-heredoc.md": {
+  "banner": true,
+  "apps": [
+   "demo-app"
+  ],
+  "title": "Done.",
+  "commands": [
+   "git commit -F - <<'MSG'\nfeat(shelf): read each steep time aloud\n\n# kept: inside the message\nMSG",
+   "git push"
+  ],
+  "waits": []
+ },
+ "l01-inline-cut.md": {
+  "banner": false,
+  "apps": [],
+  "title": "Here's what's open, most important first.",
+  "commands": [
+   "cd ~/Documents/workspace/tea-shop && git switch dev && git pull && git switch -c demo/menu-photos"
+  ],
+  "waits": []
+ },
+ "l02-engineer-handback.md": {
+  "banner": false,
+  "apps": [],
+  "title": "The search fix is done on `demo/search-rank`, and lint, types and 140 tests pass.",
+  "commands": [
+   "cd ~/Documents/workspace/tea-shop",
+   "git add src/search/rank.ts src/search/rank.test.ts",
+   "git commit -m \"fix(search): rank exact names first\""
+  ],
+  "waits": []
+ },
+ "l03-merge-block.md": {
+  "banner": false,
+  "apps": [],
+  "title": "PR #12 is open against dev.",
+  "commands": [
+   "gh pr merge 12 --merge"
+  ],
+  "waits": []
+ },
+ "l04-engineer-handback-fenced.md": {
+  "banner": false,
+  "apps": [],
+  "title": "The search fix is done on `demo/search-rank`, uncommitted, and lint, types and 140 tests pass.",
+  "commands": [
+   "cd ~/Documents/workspace/demo-app",
+   "git add src/search/rank.ts src/search/rank.test.ts",
+   "git commit -m \"fix(search): rank exact names first\"",
+   "git push -u origin demo/search-rank"
+  ],
+  "waits": []
+ },
+ "n01-prose.md": null,
+ "n02-inline-mentions.md": null,
+ "n03-code-review.md": null,
+ "n04-output.md": null,
+ "n05-banner-quoted.md": null,
+ "n06-banner-deep.md": null,
+ "n07-json-and-js.md": null,
+ "n08-heading-rule.md": null,
+ "n09-untagged-mixed.md": null
+}

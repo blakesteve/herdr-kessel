@@ -11,7 +11,7 @@ import {
   compactWords, copyAllHint, headerButtons, noteView, pagerState, rowState, subline, toastNote, waitNote, waitState,
 } from "./view.js";
 import { PALETTE, alpha, tileFor } from "./look.js";
-import { ownMark, tileImage } from "./icons.js";
+import { ownMark, tileImages } from "./icons.js";
 import { UPDATE, heroHeight, isMainButton } from "./update.js";
 import {
   DEPARTURE, DRIFT, EASES, SHAKE_EASE, SPIN_MS, STREAKS, VANISH_X, bodyKey, destination, mawLook, outputHeight, portLook, scaleAbout, streakLook,
@@ -63,17 +63,35 @@ function button(id, el, onClick) {
   return still(el.id(id).cursor_pointer().on_click((e, cx) => { cx.stop_propagation(); onClick(e, cx); }));
 }
 
-/** The app's letter tile, or in the same box kessel's mark for its own handoffs, or the space's logo (icons.js).
- * The letter is the logo's fallback too, for a cached copy that has gone.
+/** How far each app's tile sits from the one before it, as a share of the tile: they overlap by the rest. */
+const TILE_STEP = 0.72;
+/** The ring around each of several overlapping tiles, in the card's color, so each one's edge shows. */
+const TILE_RING = 2;
+
+/**
+ * The handoff's tile: for one app its logo (icons.js), kessel's mark for its
+ * own handoffs, or the app's letter tile; for several apps each one's, in the
+ * banner's order, overlapping from left to right.
  * @param {Handoff} h @param {unknown} logos the shared logos @param {number} size @param {number} radius @param {number} text */
 function tile(h, logos, size, radius, text) {
-  const logo = tileImage(h, logos, PALETTE.cardSolid);
-  if (!logo) return letterTile(h.app, size, radius, text);
+  const tiles = tileImages(h, logos, PALETTE.cardSolid);
+  if (tiles.length === 1) return oneTile(tiles[0], size, radius, text);
+  const step = Math.round(size * TILE_STEP);
+  const box = size + 2 * TILE_RING;
+  return div().flex_none().relative().w(box + step * (tiles.length - 1)).h(box)
+    .children(tiles.map((t, i) => div().absolute().top(0).left(i * step).size(box).rounded(radius + TILE_RING)
+      .bg(PALETTE.cardSolid).p(TILE_RING).child(oneTile(t, size, radius, text))));
+}
+
+/** One app's tile: its logo, with its letter tile as the fallback for a cached copy that has gone, or the letter tile.
+ * @param {{ name: string, image: string | null }} t @param {number} size @param {number} radius @param {number} text */
+function oneTile(t, size, radius, text) {
+  if (!t.image) return letterTile(t.name, size, radius, text);
   return Avatar.new().flex_none().size(size).rounded(radius).overflow_hidden()
     // AvatarImage.new, as gpui-kit's own example and kit-spaces call it; its type reads as a constructor.
-    .image(/** @type {any} */ (AvatarImage).new(logo).size_full())
-    .fallback(AvatarFallback.new().size_full().bg(tileFor(h.app)).flex().items_center().justify_center()
-      .text_size(text).font_weight(700).text_color("#ffffff").child(initial(h.app)));
+    .image(/** @type {any} */ (AvatarImage).new(t.image).size_full())
+    .fallback(AvatarFallback.new().size_full().bg(tileFor(t.name)).flex().items_center().justify_center()
+      .text_size(text).font_weight(700).text_color("#ffffff").child(initial(t.name)));
 }
 
 /** The app's letter tile.

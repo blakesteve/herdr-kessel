@@ -10,14 +10,26 @@ test("banner: the app comes from the first line", () => {
   assert.equal(h.app, "demo-app");
 });
 
-test("no banner: not a handoff", () => {
-  assert.equal(parseHandoff(fixture("no-banner.md")), null);
+test("no banner and no command: not a handoff", () => {
+  assert.equal(parseHandoff("Done. The tests pass."), null);
   assert.equal(parseHandoff(""), null);
   assert.equal(parseHandoff(null), null);
 });
 
-test("a banner below other text is not a handoff: nothing may sit above it", () => {
-  assert.equal(parseHandoff(fixture("banner-not-first.md")), null);
+test("no banner, but a command to run: a handoff without one", () => {
+  const h = parseHandoff(fixture("no-banner.md"));
+  assert.equal(h.banner, false);
+  assert.deepEqual(h.apps, []);
+  assert.deepEqual(h.commands, ["gh pr merge 12 --merge"]);
+  assert.equal(h.title, "PR #12 is open against dev under the right title.");
+});
+
+test("a banner under an opening line is found, and the opening leads the summary", () => {
+  const h = parseHandoff(fixture("banner-not-first.md"));
+  assert.equal(h.banner, true);
+  assert.equal(h.app, "demo-app");
+  assert.equal(h.summary, "Here's where things stand. Done.");
+  assert.deepEqual(h.commands, ["git push"]);
 });
 
 test("blank lines before the banner are allowed", () => {
@@ -126,7 +138,7 @@ test("a fence left open runs to the end", () => {
   assert.deepEqual(parseHandoff(md).commands, ["git push"]);
 });
 
-test("untagged and other-language fences are not commands", () => {
+test("other-language fences, and untagged ones that don't hold commands, are not commands", () => {
   const md = "━━━━ HANDOFF · demo-app ━━━━\n\nDone.\n\n```\nnot me\n```\n\n```js\nnor me\n```\n\n```sh\nyes\n```";
   assert.deepEqual(parseHandoff(md).commands, ["yes"]);
 });
