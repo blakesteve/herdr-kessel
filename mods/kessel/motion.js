@@ -350,7 +350,7 @@ export function momentOf({ bodyAt, landedAt, travel, key, arriveAt = 0, target =
 }
 
 /**
- * The shared-state key for the run's timeline. A real update rewrites mod/
+ * The shared-state key for the run's timeline. A real update rewrites mods/kessel/
  * files at the jump, so Herdr reloads kessel and the dialog starts over: it
  * picks the run up from here, so the jump and the landing still play.
  */

@@ -1,9 +1,9 @@
-// kessel's ⬆ button on herdr-scruffy's strip (mod/strip.js): when it shows,
+// kessel's ⬆ button on herdr-scruffy's strip (mods/kessel/strip.js): when it shows,
 // what it says, publishing and clearing it, and the presses it answers.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BUTTONS_KEY, BUTTON_EVERY_MS, BUTTON_ID, PRESS_KEY, buttonsStep, freshPress, listedAsAddon, stripButton } from "../mod/strip.js";
-import { updateCardFor } from "../mod/update.js";
+import { BUTTONS_KEY, BUTTON_EVERY_MS, BUTTON_ID, PRESS_KEY, buttonsStep, freshPress, listedAsAddon, stripButton } from "../mods/kessel/strip.js";
+import { updateCardFor } from "../mods/kessel/update.js";
 
 const A = "a".repeat(40);
 const B = "b".repeat(40);

@@ -3,7 +3,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 
 const STUBBED = ["herdr", "gpui-kit", "gpui-base"];
-const modDir = new URL("../../mod/", import.meta.url);
+const modDir = new URL("../../mods/kessel/", import.meta.url);
 
 /** Every name the mod imports from `spec`, read from its own sources. @param {string} spec */
 function namesFrom(spec) {

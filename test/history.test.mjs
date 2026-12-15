@@ -11,7 +11,7 @@ import { HISTORY_DAYS, HISTORY_MAX, historyName, historyToPrune } from "../hook/
 import {
   PROGRESS_KEEP, SCENES, TOAST, UNDO_MS, afterCopy, allHandoffs, dayLabel, dismissWith, handoffId, liveUndo,
   progressOf, sceneFor, shown, toastHeight, undoWith, withProgress,
-} from "../mod/data.js";
+} from "../mods/kessel/data.js";
 
 const HOOK = fileURLToPath(new URL("../hook/save-handoff.mjs", import.meta.url));
 const fixture = (name) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");

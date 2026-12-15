@@ -7,8 +7,8 @@ import { parseHandoff } from "../hook/parse.mjs";
 import {
   OVERLAY, TOAST, afterCopy, hasBreaks, afterCopyMany, afterHold, chain, copyAllPlan, firstUndone, frontHeight, nextStep, overlayHeight, progressOf,
   stretchOf, toastItems, waitShort, waitingOn, waitsOf,
-} from "../mod/data.js";
-import { waitNote, waitState } from "../mod/view.js";
+} from "../mods/kessel/data.js";
+import { waitNote, waitState } from "../mods/kessel/view.js";
 
 const md = readFileSync(new URL("./fixtures/waits.md", import.meta.url), "utf8");
 const parsed = parseHandoff(md);

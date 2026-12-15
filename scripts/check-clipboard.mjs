@@ -13,7 +13,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseHandoff } from "../hook/parse.mjs";
-import { chain, copyText } from "../mod/data.js";
+import { chain, copyText } from "../mods/kessel/data.js";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const TERMINAL = "kessel-check";

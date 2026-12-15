@@ -2,7 +2,7 @@
 // background a line of text can sit on (a single star pixel is smaller than
 // a letter). test/scenes.test.mjs checks contrast against these. macOS only:
 //
-//   qlmanage -t -s 960 -o /tmp/scenes mod/scenes/*.svg
+//   qlmanage -t -s 960 -o /tmp/scenes mods/kessel/scenes/*.svg
 //   swift scripts/scene-peaks.swift /tmp/scenes/*.png
 //
 // Rerun it after changing a scene, and paste the colors into the test.

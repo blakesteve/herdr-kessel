@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { parseHandoff } from "../hook/parse.mjs";
-import { chain, copyText } from "../mod/data.js";
+import { chain, copyText } from "../mods/kessel/data.js";
 
 const dir = new URL("./fixtures/", import.meta.url);
 const handoffs = readdirSync(dir).filter((f) => f.endsWith(".md"))

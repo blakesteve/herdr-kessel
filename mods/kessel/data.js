@@ -526,7 +526,7 @@ export const OVERLAY = {
   others: 30,
 };
 
-/** The scenes behind the cards, drawn by scripts/make-scenes.mjs into mod/scenes/. */
+/** The scenes behind the cards, drawn by scripts/make-scenes.mjs into mods/kessel/scenes/. */
 export const SCENES = /** @type {const} */ (["nebula", "maw", "hyperspace", "asteroids"]);
 /** Each scene is a square this many px; the cards center it and crop the rest. */
 export const SCENE_PX = 960;

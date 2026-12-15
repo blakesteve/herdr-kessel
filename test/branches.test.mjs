@@ -7,9 +7,9 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PALETTE, alpha, fontsFor, isLight, palette, tileFor } from "../mod/look.js";
+import { PALETTE, alpha, fontsFor, isLight, palette, tileFor } from "../mods/kessel/look.js";
 import { HISTORY_MAX, gitBranch, historyName, isReply, keepInHistory, record } from "../hook/save-handoff.mjs";
-import { dialogWords } from "../mod/update.js";
+import { dialogWords } from "../mods/kessel/update.js";
 
 test("look: a missing app still gets a tile; bad colors are left as they are", () => {
   assert.equal(tileFor(undefined), tileFor(""));

@@ -1,11 +1,11 @@
 // Where kessel's toast sits so Herdr's notifications never cover it
-// (mod/place.js), and when the watcher asks how many show.
+// (mods/kessel/place.js), and when the watcher asks how many show.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TOAST, toastFrame } from "../mod/data.js";
+import { TOAST, toastFrame } from "../mods/kessel/data.js";
 import {
   ABOVE, GIVE_UP_AFTER, MOVE_FADE, NOTE_MOD, POLL, SETTLE_MS, STACK, agentsKey, layoutOf, noteCount, noteModOf, placeStep, pollEvery, stackHeight, toastBottom,
-} from "../mod/place.js";
+} from "../mods/kessel/place.js";
 
 const vp = { width: 1280, height: 820 };
 /** The window px a rectangle covers. */

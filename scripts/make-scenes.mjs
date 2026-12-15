@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Draws kessel's four space scenes as SVG files in mod/scenes/: a nebula,
+// Draws kessel's four space scenes as SVG files in mods/kessel/scenes/: a nebula,
 // the Maw (a cluster of black holes), a hyperspace jump and an asteroid
 // run. Flat and illustrated: a limited palette per scene, soft blurred gas,
 // hard-edged rocks and points of light. Every shape comes from this file and
@@ -197,8 +197,8 @@ export const SCENES = { nebula, maw, hyperspace, asteroids };
 
 // Run as a script, it writes the files; imported (by the tests), it only draws.
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const out = join(dirname(fileURLToPath(import.meta.url)), "..", "mod", "scenes");
+  const out = join(dirname(fileURLToPath(import.meta.url)), "..", "mods", "kessel", "scenes");
   mkdirSync(out, { recursive: true });
   for (const [name, draw] of Object.entries(SCENES)) writeFileSync(join(out, `${name}.svg`), draw());
-  console.log(`wrote ${Object.keys(SCENES).length} scenes to mod/scenes/`);
+  console.log(`wrote ${Object.keys(SCENES).length} scenes to mods/kessel/scenes/`);
 }

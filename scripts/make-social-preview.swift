@@ -5,14 +5,14 @@
 import AppKit
 import CoreText
 let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().path
-for f in ["Inter-Bold", "Inter-Regular"] { CTFontManagerRegisterFontsForURL(URL(fileURLWithPath: "\(repo)/mod/fonts/\(f).ttf") as CFURL, .process, nil) }
+for f in ["Inter-Bold", "Inter-Regular"] { CTFontManagerRegisterFontsForURL(URL(fileURLWithPath: "\(repo)/mods/kessel/fonts/\(f).ttf") as CFURL, .process, nil) }
 let W = 1280, H = 640
 let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: W, pixelsHigh: H, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
 NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
 NSColor(red: 0x10/255, green: 0x0e/255, blue: 0x1c/255, alpha: 1).setFill()
 NSRect(x: 0, y: 0, width: W, height: H).fill()
 // kessel's nebula scene, faint, behind the words.
-if let neb = NSImage(contentsOfFile: "\(repo)/mod/scenes/nebula.svg") {
+if let neb = NSImage(contentsOfFile: "\(repo)/mods/kessel/scenes/nebula.svg") {
   neb.draw(in: NSRect(x: 0, y: -320, width: 1280, height: 1280), from: .zero, operation: .sourceOver, fraction: 0.22)
 }
 let logo = NSImage(contentsOfFile: "\(repo)/docs/assets/kessel-logo-dark.png")!
