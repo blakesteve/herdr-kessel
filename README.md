@@ -314,8 +314,18 @@ date with `origin/main`. It does that for you, and only when you say so.
   fetched `origin/main`. When `HEAD` moves (a branch switch, a pull, a
   commit), it checks GitHub again at once, at most once a minute, so a PR
   merged there shows on the card and the strip's button within about 10
-  seconds of a `git switch main`, plus the fetch. When only `origin/main`
+  seconds of a `git switch main`, plus the fetch. When the last check of
+  GitHub was under a minute ago (Herdr just started, or `HEAD` moved a moment
+  before), the check waits for the minute to pass. When only `origin/main`
   moves (a fetch by anyone), it rereads the clone without the network.
+- **It shows only an update you haven't pulled.** The card and the button
+  wait on `origin/main` being ahead of your clone, and the button also on the
+  clone being on `main`, clean, with no commits of its own. A clone you
+  develop in rarely gets there: on a feature branch an update can't install
+  (the card can show, its dialog saying why, but the button doesn't), and a
+  `git pull` straight after `git switch main` brings the clone up to date
+  before the watcher's next look, so neither ever shows. To get them, switch
+  to `main` after a merge and don't pull: **Install update** does the pull.
 - **You choose.** Click the card, kessel's **⬆ kessel** button on
   herdr-scruffy's strip (below), or run **Kessel: check for an update** to
   see what's new: the changes waiting, one line each with their PR number,
@@ -429,8 +439,23 @@ While an update waits, kessel can put a **⬆ kessel** button on herdr-scruffy's
 strip, after `◎ focus`, with how many commits wait beside it (`+3`). A click
 opens the same update dialog as the toast's card. The button shows only for an
 update kessel can install (the clone on `main`, clean, with nothing of its
-own); it goes when the update is installed, when you put the card away, and
-when update checks are off.
+own, behind `origin/main`); it goes when the update is installed or pulled,
+when you put the card away, and when update checks are off. A clone you keep
+up to date with your own `git pull` never shows it (see
+[Updates](#updates), "It shows only an update you haven't pulled").
+
+To see it, in a clone on a feature branch whose PR was just merged, with Herdr
+open for at least a minute:
+
+```bash
+git switch main
+```
+
+Don't pull. Within about 15 seconds (10 for the watcher's look, the rest for
+the fetch), the toast's **New shipment at the spaceport** card and
+**⬆ kessel +N** on the strip show. When the last check of GitHub was under a
+minute ago, allow up to a minute and a half. `git pull`, or **Install update**
+from the dialog, clears both within about 10 seconds.
 
 herdr-scruffy draws add-on buttons only while its config lists an add-on, so
 list kessel there. In `~/.config/herdr-kit/config.json`:
