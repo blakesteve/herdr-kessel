@@ -10,7 +10,8 @@
 //   copy in history stays. A prompt a tool typed for the agent, not a
 //   person (scruffyherdr's "[herdr-kit] ▶ Run" report when a Run card's
 //   command ends, or another agent's `hc send`, which arrives as
-//   `<hc from="t2">…`), isn't a reply: the handoff stays.
+//   `<hc from="t2">…`), isn't a reply: the handoff stays, also when Claude
+//   Code wraps a long one in a `<pasted_content …>` tag.
 // A turn that starts any other way (a background task finishing, a subagent)
 // leaves the handoff alone. Outside Herdr (no HC_TERMINAL_ID) it leaves at
 // once. It never blocks Claude: every path exits 0.
@@ -34,10 +35,13 @@ const NOT_REPLIES = [
   "<hc from=", // another agent's hc send: an engineer's report to its architect
 ];
 
+/** The opening tag Claude Code puts around a long pasted prompt, as `hc send` delivers one. */
+const PASTED = /^\s*<pasted_content\b[^>]*>\s*/;
+
 /** Whether a UserPromptSubmit's prompt is someone's reply to the agent.
  * @param {unknown} prompt */
 export function isReply(prompt) {
-  const text = typeof prompt === "string" ? prompt.trimStart() : "";
+  const text = typeof prompt === "string" ? prompt.replace(PASTED, "").trimStart() : "";
   return !NOT_REPLIES.some((p) => text.startsWith(p));
 }
 

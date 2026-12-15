@@ -213,8 +213,9 @@ architect's reply: ━━━━ HANDOFF · demo-app ━━━━ ──▶ kesse
   handback as `Messaged the architect: <that line>` (A). A note too long for
   one line goes in the handback as B instead.
 - **A message an agent sends with `hc send` isn't your reply.** It arrives as
-  `<hc from="t2">…`, and kessel leaves the receiving agent's handoff up; only a
-  message you send it takes the toast down.
+  `<hc from="t2">…` (a long one wrapped in a `<pasted_content …>` tag), and
+  kessel leaves the receiving agent's handoff up either way; only a message
+  you send it takes the toast down.
 - **Check a pane before sending to it.** `hc read t1` prints its screen. `hc
   send` waits while you're typing a draft there and holds off a pane that's
   blocked (a permission prompt or another dialog); never pass `--force`,

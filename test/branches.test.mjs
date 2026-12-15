@@ -50,6 +50,17 @@ test("isReply: a prompt that isn't text is still a reply (it clears the handoff)
   assert.equal(isReply("a reply that mentions <hc from=\"t2\"> later"), true);
 });
 
+test("isReply: a long prompt wrapped in a pasted_content tag is judged by what it wraps", () => {
+  const wrap = (s) => `\n\n<pasted_content id="0a1b">\n${s}\n</pasted_content id="0a1b">`;
+  // A long hc send arrives wrapped; it still isn't the person's reply.
+  assert.equal(isReply(wrap('<hc from="t3">demo-app: done, ready for review</hc>')), false);
+  assert.equal(isReply('<pasted_content id="0a1b"><hc from="t3">demo-app: done</hc></pasted_content id="0a1b">'), false);
+  assert.equal(isReply(wrap("[herdr-kit] ▶ Run finished: exit 0")), false);
+  // Text a person pastes is a reply.
+  assert.equal(isReply(wrap("branch cut, go ahead")), true);
+  assert.equal(isReply(wrap("thanks, and <hc from=\"t3\"> said it was done")), true);
+});
+
 /** A scratch folder, removed after `fn`. @param {(dir: string) => void} fn */
 function inTemp(fn) {
   const dir = mkdtempSync(join(tmpdir(), "kessel-branches-"));
