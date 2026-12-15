@@ -21,7 +21,8 @@
 | Each handoff's tile wears its space's logo, found the way herdr-scruffy's spaces list finds it and cached under the same name, the letter tile otherwise; kessel's own logo: the mark on its own handoffs and beside the update dialog's title, the full logo atop this README, and a social preview | Merged in #14 |
 | The toast shows each wait as its own row between the commands, with the overlay's states (ahead, here, held, past), and grows to fit; its subtitle names the wait only when the wait is past the five rows it shows | Merged in #15 |
 | Discord notices: "kessel updated" with the PRs merged since the last green push to `main`, and red CI on `main` with its failed job and step, from the shared notices workflow | Merged in #16 |
-| Running a team: a README section and ready-to-paste instructions for an architect and its engineers (`docs/agents/`); another agent's `hc send` no longer takes a handoff down; a `⏸ Wait:` after the last command is a closing wait row | On `bb/team-guide` |
+| Running a team: a README section and ready-to-paste instructions for an architect and its engineers (`docs/agents/`); another agent's `hc send` no longer takes a handoff down; a `⏸ Wait:` after the last command is a closing wait row | Merged in #17 |
+| A long `hc send`, which arrives wrapped in a `<pasted_content …>` tag, no longer takes a handoff down | On `bb/wrapped-hc-send` |
 | A reply covering several apps opens one handoff per app, split at each banner | Proposed, not briefed |
 | herdr-scruffy draws any running mod's strip buttons, as it does `kit.addon.runOpen`, so kessel needn't be listed in `addons` | Needs a change in herdr-scruffy |
 | Herdr tells a mod its notifications (a `notifications()` list or an event), or takes a place option for their stack, so kessel needn't ask `herdr-app status` | Needs a change in Herdr |
