@@ -44,9 +44,10 @@ test("progress: an older handoff's progress doesn't carry over", () => {
   assert.deepEqual(progressOf({ t1: { at: 1, next: 2, done: [0, 1] } }, x), { at: 2, next: 0, done: [] });
 });
 
-test("readHandoff: only this version's records", () => {
+test("readHandoff: only the versions this mod knows, 1 and 2 (with a text block)", () => {
   assert.ok(readHandoff(JSON.stringify(h("t1", 1))));
-  assert.equal(readHandoff(JSON.stringify({ ...h("t1", 1), v: 2 })), null);
+  assert.ok(readHandoff(JSON.stringify({ ...h("t1", 1), v: 2, kinds: ["text", "text"] })));
+  assert.equal(readHandoff(JSON.stringify({ ...h("t1", 1), v: 3 })), null);
   assert.equal(readHandoff("{"), null);
   assert.equal(isHandoff({ ...h("t1", 1), commands: [1] }), false);
 });

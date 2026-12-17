@@ -38,7 +38,9 @@ and only yours carries the banner:
 1. The first line, alone, with nothing above it: `━━━━ HANDOFF · <app> ━━━━`
 2. One or two sentences: what's done, plainly. The first is the toast's title.
 3. The commands, one per fenced block tagged `bash`, in the order to run them,
-   each exactly as it should be pasted.
+   each exactly as it should be pasted. Text for the person to paste somewhere
+   else (a message to send, a note for a thread) goes in its own block tagged
+   `text`, in its place among them: kessel copies it whole and never runs it.
 4. A wait, where the person must stop between two commands (CI must pass, a PR
    must merge): its own line between the two blocks, starting `⏸ Wait:` and
    saying what to wait for. Never inside a fence or a sentence. After the last
@@ -50,4 +52,4 @@ the one banner, in order, with a `⏸ Wait:` line between apps
 (`⏸ Wait: demo-app is pushed; next, demo-api`), so Copy all stops there. A
 second banner would be read as plain text.
 
-A message that gives the person no commands has no banner.
+A message that gives the person nothing to run or paste has no banner.

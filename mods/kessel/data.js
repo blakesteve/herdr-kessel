@@ -7,15 +7,19 @@ import { toastBottom } from "./place.js";
 
 /** The schema version the hook writes (hook/save-handoff.mjs VERSION). */
 export const VERSION = 1;
+/** The version of a record with a text block, which a mod from before them skips (hook/save-handoff.mjs VERSION_TEXT). */
+export const VERSION_TEXT = 2;
 
 /**
  * @typedef {{ kind: "sent", line: string } | { kind: "message", text: string }} Architect
  * @typedef {{
  *   v: number, terminal: string, at: number, app: string, title: string, summary: string,
- *   architect: Architect | null, commands: string[], waits?: Wait[], after: string, source?: "run", runCards?: any[],
+ *   architect: Architect | null, commands: string[], kinds?: string[], waits?: Wait[], after: string, source?: "run", runCards?: any[],
  *   cwd: string | null, branch: string | null, model: string | null,
  *   apps?: AppRef[], banner?: boolean,
  * }} Handoff
+ *   `commands` holds every item to copy; `kinds`, aligned with it, marks a text block ("text"), to paste
+ *   somewhere else, never into a shell. Without it, or for any other value, an item is a command.
  * @typedef {{ name: string, folder: string | null }} AppRef an app the banner names, and its folder when one was found
  * @typedef {Record<string, number>} Dismissed terminal to the `at` of the handoff dismissed
  * @typedef {{ after: number, text: string }} Wait a stop after command `after`: before the next, or after the last
@@ -89,7 +93,7 @@ export function chain(commands) {
  * @param {any} x
  * @returns {x is Handoff} */
 export function isHandoff(x) {
-  return Boolean(x) && typeof x === "object" && x.v === VERSION && typeof x.terminal === "string"
+  return Boolean(x) && typeof x === "object" && (x.v === VERSION || x.v === VERSION_TEXT) && typeof x.terminal === "string"
     && typeof x.at === "number" && typeof x.app === "string" && Array.isArray(x.commands)
     && x.commands.every((/** @type {unknown} */ c) => typeof c === "string");
 }
@@ -240,6 +244,16 @@ export function afterCopy(p, i, count) {
   return { ...p, next: Math.min(i + 1, count), done };
 }
 
+/** Whether item `i` is a text block, copied whole and never into a shell. @param {Handoff} h @param {number} i */
+export function isText(h, i) {
+  return Array.isArray(h.kinds) && h.kinds[i] === "text";
+}
+
+/** How many of a handoff's items are text blocks. @param {Handoff} h */
+export function textCount(h) {
+  return h.commands.filter((_, i) => isText(h, i)).length;
+}
+
 /**
  * A handoff's waits, checked: each after a command, in order, once per gap.
  * The last may close the list, after the last command. A record from before
@@ -263,18 +277,22 @@ export function waitBefore(h, i) {
 
 /**
  * The stretch of commands, between waits, that holds command `i`: the
- * first and last index. Past the end, the last stretch.
+ * first and last index. Past the end, the last stretch. A text block is a
+ * stretch of its own, and the commands either side of it end there.
  * @param {Handoff} h @param {number} i
  */
 export function stretchOf(h, i) {
   const n = h.commands.length;
   const at = Math.max(0, Math.min(i, n - 1));
+  if (isText(h, at)) return { start: at, end: at };
   let start = 0;
   let end = n - 1;
   for (const w of waitsOf(h)) {
     if (w.after < at) start = w.after + 1;
     else { end = w.after; break; }
   }
+  for (let j = at - 1; j >= start; j--) if (isText(h, j)) { start = j + 1; break; }
+  for (let j = at + 1; j <= end; j++) if (isText(h, j)) { end = j - 1; break; }
   return { start, end };
 }
 
@@ -289,22 +307,25 @@ export function firstUndone(p, count) {
 
 /**
  * What Copy all does now: the commands not yet copied in the stretch the
- * next one is in, never past a wait, so nothing already run runs again. Its
- * label says how far it goes. Once every command is copied it copies nothing.
+ * next one is in, never past a wait or a text block, so nothing already run
+ * runs again and no text reaches a shell. A text block next is copied on its
+ * own. Its label says how far it goes. Once every item is copied it copies
+ * nothing.
  * @param {Handoff} h @param {Progress} p
  * @returns {{ indices: number[], start: number, end: number, label: string }}
  */
 export function copyAllPlan(h, p) {
   const n = h.commands.length;
   const at = firstUndone(p, n);
-  if (at >= n) return { indices: [], start: n, end: n - 1, label: `Copied all ${n} ✓` };
+  if (at >= n) return { indices: [], start: n, end: n - 1, label: n === 1 && isText(h, 0) ? "Copied the text ✓" : `Copied all ${n} ✓` };
   const { start, end } = stretchOf(h, at);
   const indices = [];
   for (let i = at; i <= end; i++) if (!p.done.includes(i)) indices.push(i);
   const k = indices.length;
   let label;
-  if (end < n - 1) label = `Copy ${k}, to the wait`;
-  else if (start > 0) label = `Copy ${k}, after the wait`;
+  if (isText(h, at)) label = "Copy the text";
+  else if (end < n - 1) label = isText(h, end + 1) ? `Copy ${k}, to the text` : `Copy ${k}, to the wait`;
+  else if (start > 0) label = isText(h, start - 1) ? `Copy ${k}, after the text` : `Copy ${k}, after the wait`;
   else label = k === n ? `Copy all ${n}` : `Copy the ${k} left`;
   return { indices, start, end, label };
 }
@@ -351,9 +372,10 @@ export function waitingOn(h, p) {
 }
 
 /** Whether a wait breaks the commands in two, so Copy all stops at it; a closing wait doesn't.
+ * A text block among other items breaks them too.
  * @param {Handoff} h */
 export function hasBreaks(h) {
-  return waitsOf(h).some((w) => w.after < h.commands.length - 1);
+  return waitsOf(h).some((w) => w.after < h.commands.length - 1) || (h.commands.length > 1 && textCount(h) > 0);
 }
 
 /** A wait's text cut to its first clause, for a short line: "CI green on the PR".

@@ -24,7 +24,7 @@ const HERE = fileURLToPath(new URL("../test/fixtures/corpus/", import.meta.url))
 /** What a reply parses to, in short: what the test pins. @param {string} md */
 export function pinned(md) {
   const h = parseHandoff(md);
-  return h && { banner: h.banner, apps: h.apps, title: h.title, commands: h.commands, waits: h.waits };
+  return h && { banner: h.banner, apps: h.apps, title: h.title, commands: h.commands, ...(h.kinds ? { kinds: h.kinds } : {}), waits: h.waits };
 }
 
 /** The invented replies, by file name. */

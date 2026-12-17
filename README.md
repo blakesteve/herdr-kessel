@@ -159,6 +159,13 @@ hands you commands uses the banner; see [Running a team](#running-a-team).
      and ↵ stop there (see below). A wait after the last command closes the
      list: it lights once every command is copied, and holds nothing back. A
      wait before the first command is plain text.
+   - **Text to paste somewhere else** (a message to send, a note for a
+     thread): its own fenced block tagged `text`, `txt`, `plaintext`,
+     `markdown` or `md`, in its place among the commands. It gets a numbered
+     row tagged **Text**, in plain type, and ↵ or a click copies it whole,
+     exactly as written. It's never run: **Copy all** stops before it and
+     copies it on its own (see below). A block tagged `text` right after
+     `Message for the architect:` is the architect's note (B), not a row.
 5. **One line after them**, such as what `git status --short` should print.
    The overlay shows it under the commands.
 
@@ -192,7 +199,12 @@ git push
 runs twice. With waits it copies one stretch at a time, up to the next wait,
 and its label says so ("Copy 4, to the wait"); after the wait, the next press
 copies the next stretch. Once every command is copied it reads "Copied all N
-✓" and copies nothing. ↵ copies up to a wait, then stops: the first press
+✓" and copies nothing. A text block is a stretch of its own: Copy all
+copies the commands up to it ("Copy 2, to the text"), then the text alone
+("Copy the text"), then the commands after it, so no text reaches a shell.
+A handoff whose only item is a text block offers "Copy the text". One with
+nothing to copy shows no Copy all and no ↵ key. ↵ copies up to a wait,
+then stops: the first press
 there lights the wait ("Waiting: CI green…"), the next goes past it. Once
 every command is copied, the first ↵ lights a closing wait the same way. The toast
 shows each wait among its first five commands as a row in its place; while the
@@ -234,7 +246,8 @@ whose commands its architect reviews first, never shows. Its title is the
 reply's first sentence, and its app is the folder its first `cd` goes into
 (that folder's Herdr space name, else its repo's folder name), else the
 session's folder. It's the quieter kind: it sits behind every handoff with a
-banner, so it never takes the front of the toast from one. A reply with
+banner, so it never takes the front of the toast from one. A text block in
+it is left out: text alone never makes a reply a handoff. A reply with
 neither a banner nor a command to run is not a handoff, and the hook writes
 nothing for it.
 

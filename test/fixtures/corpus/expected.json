@@ -132,6 +132,41 @@
   ],
   "waits": []
  },
+ "h10-text-block.md": {
+  "banner": true,
+  "apps": [
+   "tea-shop"
+  ],
+  "title": "The tasting notes page is ready for the café's newsletter.",
+  "commands": [
+   "Hi,\n\nThe tasting notes page is live at /notes. Each tea now lists its steep time\nand temperature. Could it go in Friday's issue?\n\nThanks",
+   "cd ~/Documents/workspace/tea-shop && npm run publish:notes"
+  ],
+  "kinds": [
+   "text",
+   "command"
+  ],
+  "waits": [
+   {
+    "after": 0,
+    "text": "the editor says it is in Friday's issue."
+   }
+  ]
+ },
+ "h11-text-only.md": {
+  "banner": true,
+  "apps": [
+   "kettle-ui"
+  ],
+  "title": "A reply for the design review thread, ready to paste.",
+  "commands": [
+   "**Kettle dial:** the new dial keeps the old tick marks and adds a\ntemperature readout. The contrast is 4.8:1 on both themes."
+  ],
+  "kinds": [
+   "text"
+  ],
+  "waits": []
+ },
  "l01-inline-cut.md": {
   "banner": false,
   "apps": [],
@@ -173,6 +208,15 @@
   ],
   "waits": []
  },
+ "l05-text-and-command.md": {
+  "banner": false,
+  "apps": [],
+  "title": "The dial fix is in.",
+  "commands": [
+   "git push -u origin demo/dial-ticks"
+  ],
+  "waits": []
+ },
  "n01-prose.md": null,
  "n02-inline-mentions.md": null,
  "n03-code-review.md": null,
@@ -181,5 +225,6 @@
  "n06-banner-deep.md": null,
  "n07-json-and-js.md": null,
  "n08-heading-rule.md": null,
- "n09-untagged-mixed.md": null
+ "n09-untagged-mixed.md": null,
+ "n10-text-no-banner.md": null
 }

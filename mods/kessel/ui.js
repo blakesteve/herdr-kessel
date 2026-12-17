@@ -5,10 +5,10 @@
 import { div, image, svg } from "gpui-kit";
 import { Avatar, AvatarFallback, AvatarImage, h_flex, v_flex } from "gpui-base";
 import {
-  BODY_GLASS, GLASS, OVERLAY, SCENE_PX, TOAST, VEIL_TOP, copyAllPlan, hasBreaks, heroVeil, doneCount, firstLine, initial, messageHeight, plain, sceneFor, toastItems, toastSlot, waitsOf,
+  BODY_GLASS, GLASS, OVERLAY, SCENE_PX, TOAST, VEIL_TOP, copyAllPlan, hasBreaks, heroVeil, isText, textCount, doneCount, firstLine, initial, messageHeight, plain, sceneFor, toastItems, toastSlot, waitsOf,
 } from "./data.js";
 import {
-  compactWords, copyAllHint, headerButtons, noteView, pagerState, rowState, subline, toastNote, waitNote, waitState,
+  compactWords, copyAllHint, headerButtons, itemsLabel, noteView, pagerState, rowState, subline, toastNote, waitNote, waitState,
 } from "./view.js";
 import { PALETTE, alpha, tileFor } from "./look.js";
 import { ownMark, tileImages } from "./icons.js";
@@ -100,6 +100,12 @@ function letterTile(app, size, radius, text) {
   return div().flex_none().size(size).rounded(radius).bg(tileFor(app))
     .flex().items_center().justify_center()
     .text_size(text).font_weight(700).text_color("#ffffff").child(initial(app));
+}
+
+/** The tag on a text block's row: copied whole, pasted somewhere other than a shell. @param {Palette} p */
+function textChip(p) {
+  return div().flex_none().px(6).py(1).rounded(6).border(1).border_color(p.edgeQuiet).bg(p.well)
+    .text_size(10.5).font_weight(600).text_color(p.soft).child("Text");
 }
 
 /** A command row's number box: its number, or ✓ once copied.
@@ -484,7 +490,8 @@ function frontToast(h, pr, p, f, on) {
       // Hover shows on the border: the row keeps the background its text is checked against.
       .hover((s) => s.border_color(p.accent))
       .child(numberBox(p, i, isDone, isNext, 20, 6, 10.5))
-      .child(div().flex_1().min_w(0).truncate().font_family(f.mono).text_size(12).text_color(isDone ? p.dim : p.ink).child(line.text))
+      .when(isText(h, i), (el) => el.child(textChip(p)))
+      .child(div().flex_1().min_w(0).truncate().font_family(isText(h, i) ? f.ui : f.mono).text_size(12).text_color(isDone ? p.dim : p.ink).child(line.text))
       .when(line.more > 0, (el) => el.child(div().flex_none().text_size(11).text_color(isNext ? p.soft : p.dim).child(`+${line.more} lines`)))
       .when(flash, (el) => el.child(div().flex_none().text_size(11.5).font_weight(600).text_color(p.good).child("copied"))),
     (_e, cx) => on.copy(h, i, cx));
@@ -723,13 +730,14 @@ export function overlayCard(h, others, pr, p, f, on) {
         .hover((st) => st.border_color(p.accent))
         .tooltip(cmd)
         .child(numberBox(p, i, isDone, isNext, 22, 7, 11))
-        .child(div().flex_1().min_w(0).truncate().font_family(f.mono).text_size(12.5).text_color(isDone ? p.dim : p.ink).child(line.text))
+        .when(isText(h, i), (el) => el.child(textChip(p)))
+        .child(div().flex_1().min_w(0).truncate().font_family(isText(h, i) ? f.ui : f.mono).text_size(12.5).text_color(isDone ? p.dim : p.ink).child(line.text))
         .when(line.more > 0, (el) => el.child(div().flex_none().text_size(11).text_color(isNext ? p.soft : p.dim).child(`+${line.more} lines`)))
         .child(div().flex_none().min_w(44).text_size(11.5).font_weight(600).text_color(tagColor).child(tag)),
       (_e, cx) => on.copy(i, cx));
     });
     body.child(v_flex().id("run").flex_none().gap(O.labelGap)
-      .child(label(p, null, null, `Run these · ${done} of ${n}`, "copy one, paste, the next lights up"))
+      .child(label(p, null, null, `${itemsLabel(h).title} · ${done} of ${n}`, itemsLabel(h).hint))
       .child(div().id("progress-track").h(O.bar).flex_none().rounded(3).bg(p.track).child(progressFill(pct, on.barWidth, p)))
       .child(v_flex().gap(O.rowGap).children(rows.flatMap((row, i) => {
         const w = waits.find((x) => x.after === i);
@@ -746,9 +754,11 @@ export function overlayCard(h, others, pr, p, f, on) {
       .child(button("copy-all", div().flex_none().h_full().px(20).rounded(12).bg(p.button).flex().items_center()
         .text_size(13.5).font_weight(600).text_color("#ffffff").hover((st) => st.bg(p.buttonHover))
         .child(plan.label), (_e, cx) => on.copyAll(cx)))
-      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(p.dim).child(copyAllHint(hasBreaks(h)))))
+      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(p.dim).child(copyAllHint(hasBreaks(h), textCount(h), n))))
     .when(n === 0, (el) => el.child(div().flex_1()))
-    .child(h_flex().flex_none().gap(6).child(kbd(p, "↵ copy next"))
+    .child(h_flex().flex_none().gap(6)
+      // Nothing to copy, nothing for ↵ to do: no key that promises a copy.
+      .when(n > 0, (el) => el.child(kbd(p, "↵ copy next")))
       .when(Boolean(on.pager), (el) => el.child(kbd(p, "← → page")))
       .when(Boolean(note?.toggle), (el) => el.child(kbd(p, note.toggle === "Show all" ? "S show all" : "S show less")))
       .child(kbd(p, "⎋ later"))));
