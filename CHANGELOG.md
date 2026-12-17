@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/blakesteve/herdr-kessel/compare/v1.0.0...v1.1.0) (2026-12-17)
+
+
+### Features
+
+* **handoff:** copy a text block as well as commands ([#24](https://github.com/blakesteve/herdr-kessel/issues/24)) ([f8aed16](https://github.com/blakesteve/herdr-kessel/commit/f8aed16703b5d45de37e4e3b352adf1e1b2af1c1))
+
 ## 1.0.0 (2026-12-17)
 
 
