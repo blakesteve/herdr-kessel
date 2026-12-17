@@ -1,0 +1,39 @@
+# Every push to main: release-please, and nothing else. It keeps one release
+# PR open with the next version and its changelog, written from the
+# Conventional Commit titles merged since the last release. Merging that PR
+# tags the release (v1.0.0, and on) and publishes it on GitHub.
+#
+# A release is a tag, CHANGELOG.md and a GitHub release, never a deploy:
+# kessel installs as a clone, and its updater compares the clone with
+# origin/main, fetched without tags (mods/kessel/update.js). No tests run
+# here; CI does that. A run takes about 15 seconds.
+#
+# The release PR is opened with this run's GITHUB_TOKEN, so GitHub doesn't
+# start CI on it by itself (approve the run on the PR), and publishing the release
+# starts no workflow (Discord's release post included). README, Releases.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+# One run at a time; a newer push picks up whatever an older one left.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Release PR
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      # Reads release-please-config.json and .release-please-manifest.json.
+      - uses: googleapis/release-please-action@v5

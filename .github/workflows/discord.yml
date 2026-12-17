@@ -3,10 +3,10 @@
 # The shared notices workflow (v2), reworked for a repo with no deploy: an
 # update is a merge to main, which the installed mod picks up, so "kessel
 # updated" posts when CI goes green on a push to main. Its details are the
-# PRs merged since the previous green push. kessel has no version (the
-# updater compares commits), so a post names the commit; the release path is
-# kept as the shared file has it, so a GitHub release, if one is ever made,
-# posts with its tag as the version.
+# PRs merged since the previous green push. A post names the commit (the
+# updater compares commits, not versions). The release path is kept as the
+# shared file has it, but release-please publishes with its workflow's
+# token, which starts no workflow, so its releases don't post here.
 #
 # To copy it to another repo: change APP_NAME, set `branches` to that repo's
 # default branch, make `workflows` match its CI workflow (and its file in the
