@@ -467,6 +467,35 @@ To turn checks off, run **Kessel: turn update checks off** from the palette;
 **Kessel: turn update checks on** brings them back. You can always update by
 hand with `git pull --ff-only` in the clone.
 
+## Releases
+
+kessel's releases are tags, from 1.0.0, made by
+[release-please](https://github.com/googleapis/release-please)
+(`.github/workflows/release.yml`). Each push to `main` keeps one release
+PR open, titled like "chore(main): release 1.1.0", with the next version
+and its changelog, written from the Conventional Commit titles merged since
+the last release. The repo squash-merges, so each PR's title is its line in
+the changelog: keep it a Conventional Commits title. To release, merge that
+PR (`gh pr merge --squash`): release-please tags it
+(`v1.1.0`), adds the changes to `CHANGELOG.md`, sets the version in
+`package.json` and publishes a GitHub release. Nothing deploys: a release
+marks a point in `main` for the changelog.
+
+- **The updater doesn't use releases.** It still compares your clone with
+  `origin/main`, fetched without tags, so an open release PR shows nothing.
+  Its squash is one more commit on `main`, so the update card offers it as
+  one change, "chore(main): release 1.1.0", with no restart.
+- **CI on the release PR may wait for approval.** release-please opens the
+  PR with the workflow's own token, and GitHub doesn't start workflows for
+  that token on its own. Approve the run on the PR (about 20 seconds) or merge
+  without it: the PR changes only `CHANGELOG.md`,
+  `.release-please-manifest.json` and `package.json`'s version, and `main`
+  requires no checks.
+- **Actions minutes:** the release job runs on pushes to `main` only, never
+  runs tests, and takes about 15 seconds.
+- **It needs one repository setting:** Settings, Actions, General, Workflow
+  permissions, "Allow GitHub Actions to create and approve pull requests".
+
 ## With herdr-scruffy
 
 kessel's look is made to sit in
@@ -639,9 +668,11 @@ Herdr writes on each start; run both locally before a pull request.
 when CI finishes a push to `main`: "kessel updated" when it's green, with the
 PRs merged since the last green push (or the commit's subject, for a commit
 with no PR), and "CI failed on main" when it's red, with each failed job and
-step. A GitHub release posts too, if one is ever made. kessel has no version,
-so a post names the commit. The webhook is the `DISCORD_WEBHOOK_URL` secret;
-without it, the workflow posts nothing and passes. `test/discord.test.mjs`
+step. A post names the commit. The release path is kept from the shared
+file, but release-please publishes with the workflow's own token, which
+starts no workflow, so a release doesn't post; its squash posts as an
+update with the commit's subject. The webhook is the `DISCORD_WEBHOOK_URL`
+secret; without it, the workflow posts nothing and passes. `test/discord.test.mjs`
 runs its real script with stand-ins for `gh` and `curl`, and needs jq 1.7.
 
 `npm run typecheck` runs through the installed link, so the mod's
