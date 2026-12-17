@@ -33,6 +33,13 @@ export const HISTORY_MAX = 50;
 export const HISTORY_DAYS = 30;
 /** The schema of the file this writes; the mod skips any other. */
 export const VERSION = 1;
+/**
+ * The schema of a record with a text block (`kinds`). A mod from before
+ * text blocks knows only VERSION, so it skips these rather than join a
+ * text block into a shell paste: a pull updates the hook at once, and the
+ * mod's code only at the next Herdr restart.
+ */
+export const VERSION_TEXT = 2;
 
 /** Prompts a tool types into the session, not replies from a person. */
 const NOT_REPLIES = [
@@ -276,7 +283,7 @@ export function record(input, terminal, now, env = {}) {
   const spaces = () => (listed ??= (env.spaces ?? herdrSpaces)());
   const { app, apps, branch } = appsOf(handoff, cwd, spaces, env.home ?? homedir());
   return {
-    v: VERSION,
+    v: handoff.kinds ? VERSION_TEXT : VERSION,
     terminal,
     at: now,
     ...handoff,

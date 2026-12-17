@@ -39,6 +39,8 @@ const OPEN = /^( *)(`{3,}|~{3,})(.*)$/;
 const SHELL = new Set(["bash", "sh", "shell", "zsh"]);
 /** Fences that may hold commands: untagged, or a terminal session. Their commands must look like ones (RUNNERS). */
 const MAYBE_SHELL = new Set(["", "console", "shell-session", "terminal"]);
+/** Fence tags that hold text to paste somewhere else (a message, a note): copied whole, never run. */
+const TEXT = new Set(["text", "txt", "plaintext", "markdown", "md"]);
 /**
  * Programs a command in an untagged fence, or a line of inline code, may start
  * with. `cd` counts only into a path from `~/` or `/`.
@@ -328,14 +330,20 @@ export function cdTarget(command) {
  *   summary: string,
  *   architect: Architect | null,
  *   commands: string[],
+ *   kinds?: ("command" | "text")[],
  *   waits: Wait[],
  *   after: string,
  * }} Handoff
+ *   `commands` holds every item to copy, in order. `kinds`, aligned with
+ *   it, is there only when one of them is a text block; without it, all
+ *   are commands.
  */
 
 /**
  * The handoff in `md`, or null when it is none: no banner among its first
  * BANNER_LINES non-empty lines (above any fence), and no command to run.
+ * With a banner, a fence tagged as text (TEXT) is an item too, kept whole;
+ * without one it's nothing, so text alone never makes a reply a handoff.
  * @param {string} md the agent's final message, raw markdown
  * @returns {Handoff | null}
  */
@@ -362,6 +370,8 @@ export function parseHandoff(md) {
   let architect = null;
   /** @type {string[]} */
   const commands = [];
+  /** @type {("command" | "text")[]} */
+  const kinds = [];
   /** @type {string[]} */
   let after = [];
   /** @type {Wait[]} */
@@ -370,11 +380,12 @@ export function parseHandoff(md) {
   let pending = [];
   let summaryOpen = true;
   let wantMessage = false;
-  /** @param {string[]} cmds */
-  const add = (cmds) => {
+  /** @param {string[]} cmds @param {"command" | "text"} [kind] */
+  const add = (cmds, kind = "command") => {
     if (!cmds.length) return;
     if (pending.length && commands.length) waits.push({ after: commands.length - 1, text: pending.join(" ") });
     commands.push(...cmds);
+    kinds.push(...cmds.map(() => kind));
     pending = [];
     after = [];
   };
@@ -386,6 +397,10 @@ export function parseHandoff(md) {
       if (wantMessage) {
         architect = { kind: "message", text: noTrailingNewline(part.text) };
         wantMessage = false;
+        continue;
+      }
+      if (TEXT.has(part.tag)) {
+        if (banner && part.text.trim()) add([noTrailingNewline(part.text)], "text");
         continue;
       }
       // An empty block isn't a command: a wait before it still waits for the next.
@@ -460,6 +475,7 @@ export function parseHandoff(md) {
     summary: text,
     architect,
     commands,
+    ...(kinds.includes("text") ? { kinds } : {}),
     waits,
     after: paragraph(after),
   };

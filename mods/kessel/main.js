@@ -29,7 +29,7 @@ import {
   MODEL_KEY, OFFER_EVERY_MS, OFFER_KEY, REQUEST_KEY, SHARE_KEY, cardsFor, freshRequest, kitLive, offerStep, refreshCards, runHandoff, runResult,
   sharing,
 } from "./runcards.js";
-import { OVERLAY, chain, copyAllPlan, copyText, handoffId, nextStep, overlayHeight } from "./data.js";
+import { OVERLAY, chain, copyAllPlan, copyText, handoffId, isText, nextStep, overlayHeight } from "./data.js";
 import { fontsFor, palette } from "./look.js";
 import {
   dismiss, folder, loadAll, loadHistory, loadOne, markCopied, markHeld, markManyCopied, pendingUndo, progress, scenesOn, setScenes, slim,
@@ -230,14 +230,16 @@ export function openRun(req) {
 }
 
 /**
- * Copy all: the commands not yet copied up to the next wait, joined with &&.
- * Marks them copied and returns the text, or null when all are copied.
+ * Copy all: the commands not yet copied up to the next wait or text block,
+ * joined with &&, or the text block that's next, as written. Marks them
+ * copied and returns the text, or null when all are copied.
  * @param {Handoff} h
  */
 function copyStretch(h) {
   const plan = copyAllPlan(h, progressFor(h));
   if (!plan.indices.length) return null;
   markManyCopied(h, plan.indices);
+  if (plan.indices.length === 1 && isText(h, plan.indices[0])) return copyText(h.commands[plan.indices[0]]);
   return chain(plan.indices.map((i) => h.commands[i]));
 }
 

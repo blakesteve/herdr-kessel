@@ -5,7 +5,7 @@
 
 import {
   NOTE_MEASURE, OVERLAY, TOAST, TOAST_NOTE_MEASURE, clipToLines, clock, dayLabel, firstUndone, noteClipped, noteText, plain, toastNoteLines,
-  toastItems, toastSlot, waitShort, waitingOn,
+  textCount, toastItems, toastSlot, waitShort, waitingOn,
 } from "./data.js";
 
 /** @typedef {import("./data.js").Handoff} Handoff */
@@ -35,11 +35,26 @@ export function waitNote(line, h, pr) {
   return `${line} · waits on ${waitShort(plain(w.text))}`;
 }
 
-/** An older handoff's one line, behind the front toast: "Title · A · 3 commands". @param {Handoff} h */
+/** An older handoff's one line, behind the front toast: "Title · A · 3 commands", "· 2 commands · 1 text". @param {Handoff} h */
 export function compactWords(h) {
-  const n = h.commands.length;
+  const texts = textCount(h);
+  const n = h.commands.length - texts;
   const kind = h.architect?.kind === "sent" ? "A" : h.architect?.kind === "message" ? "B" : null;
-  return [plain(h.title), kind, `${n} command${n === 1 ? "" : "s"}`].filter(Boolean).join(" · ");
+  const commands = n || !texts ? `${n} command${n === 1 ? "" : "s"}` : null;
+  return [plain(h.title), kind, commands, texts ? `${texts} text${texts === 1 ? "" : "s"}` : null].filter(Boolean).join(" · ");
+}
+
+/**
+ * The overlay's label above the items, and its hint: "Run these" for
+ * commands, "Copy these" when text blocks are among them, "Copy this text"
+ * when they're all text.
+ * @param {Handoff} h
+ */
+export function itemsLabel(h) {
+  const texts = textCount(h);
+  if (!texts) return { title: "Run these", hint: "copy one, paste, the next lights up" };
+  if (texts === h.commands.length) return { title: texts === 1 ? "Copy this text" : "Copy these", hint: "copy, then paste where it goes, not in a shell" };
+  return { title: "Copy these", hint: "copy one, paste, the next lights up · text goes where it says" };
 }
 
 /**
@@ -78,8 +93,14 @@ export function waitState(w, pr, n) {
   return { state: "ahead", word: "Wait:", hint: null };
 }
 
-/** The footer's hint beside Copy all. @param {boolean} hasWaits a wait that Copy all stops at */
-export function copyAllHint(hasWaits) {
+/**
+ * The footer's hint beside Copy all.
+ * @param {boolean} hasWaits a wait (or text block) that Copy all stops at
+ * @param {number} [texts] how many items are text blocks @param {number} [n] how many items in all
+ */
+export function copyAllHint(hasWaits, texts = 0, n = 0) {
+  if (texts && texts === n) return "the text as written · paste it where it goes, not in a shell";
+  if (texts) return "joined with &&, never past a wait or a text block";
   return hasWaits
     ? "joined with &&, never past a wait · nothing runs until you press Enter"
     : "joined with && · no newline, so nothing runs until you press Enter";
