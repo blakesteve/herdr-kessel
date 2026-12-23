@@ -1,5 +1,5 @@
-// The handoff's own note: the overlay cuts a long one with "…" and offers
-// Show all, per handoff; the toast shows its start when no architect line
+// The handoff's own note: the overlay shows a long one's first lines and
+// offers Show all, per handoff; the toast shows its start when no architect line
 // applies, and never says "No note". Every handoff here is invented.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -11,7 +11,9 @@ import { canToggleNote, noteOpen, overlayKey, toggleNote } from "../mods/kessel/
 
 const LONG = "Moved every decision out of the demo app's glue into pure modules: main.js, ui.js, store.js and updater.js now only "
   + "call the runtime, and plan.js and view.js hold what they decided, with a test for each rule. The coverage run counts every file, "
-  + "the floor is set just under what it reaches, and CI runs the tests on every pull request. Nothing a person sees changes.";
+  + "the floor is set just under what it reaches, and CI runs the tests on every pull request. Nothing a person sees changes. "
+  + "The toast and the overlay are built by their own code in a layout test, and their heights are added up and checked against "
+  + "what the window is opened at, so a card never crops. Each wait row, each note and each message for the architect is measured.";
 const h = (extra = {}) => ({
   v: 1, terminal: "t3", at: 1000, app: "demo-app", title: "Coverage, measured honestly.", summary: LONG, architect: null,
   commands: ["npm test"], after: "", cwd: null, branch: null, model: null, ...extra,
@@ -58,21 +60,21 @@ test("noteText: the summary in plain form; none when it only repeats the title",
   assert.equal(noteText(h({ summary: "Same.", title: "Same." })), "");
 });
 
-test("overlay: a long note is cut with an ellipsis and offers Show all; open, it's whole and offers Show less", () => {
+test("overlay: a long note shows its first lines and offers Show all; open, it's whole and offers Show less", () => {
   const x = h();
   assert.equal(noteClipped(x), true);
   const closed = noteView(x, false);
   assert.equal(closed.toggle, "Show all");
   assert.equal(closed.clipped, true);
-  assert.ok(closed.text.endsWith("…"));
+  assert.equal(closed.markdown, LONG, "the box holds it all; its height shows the first lines");
   assert.equal(closed.maxLines, OVERLAY.summaryLines);
   const open = noteView(x, true);
-  assert.deepEqual(open, { text: LONG, clipped: false, maxLines: OVERLAY.summaryOpenLines, toggle: "Show less" });
+  assert.deepEqual(open, { markdown: LONG, clipped: false, maxLines: OVERLAY.summaryOpenLines, toggle: "Show less" });
 });
 
 test("overlay: a note that fits has no toggle, open or not; no note, nothing", () => {
   const short = h({ summary: "Fixed the toast." });
-  assert.deepEqual(noteView(short, false), { text: "Fixed the toast.", clipped: false, maxLines: OVERLAY.summaryLines, toggle: null });
+  assert.deepEqual(noteView(short, false), { markdown: "Fixed the toast.", clipped: false, maxLines: OVERLAY.summaryLines, toggle: null });
   assert.equal(noteView(short, true).toggle, null);
   assert.equal(noteView(h({ summary: "" }), false), null);
   assert.equal(canToggleNote(short), false);
@@ -83,22 +85,22 @@ test("overlay: a note that fits has no toggle, open or not; no note, nothing", (
 test("overlay: the Show all row adds to the overlay's height only when the note is cut", () => {
   const short = h({ summary: "Fixed the toast." });
   const withRow = overlayHeight(h());
-  const three = h({ summary: "x ".repeat(130) }); // 260 characters: three lines, not cut
+  const three = h({ summary: "x ".repeat(200) }); // 400 characters: five lines, not cut
   assert.equal(noteClipped(three), false);
   const threeLines = overlayHeight(three);
   assert.ok(withRow > threeLines, "a cut note needs its toggle row");
   assert.ok(overlayHeight(short) < threeLines);
 });
 
-test("overlay: the open note is per handoff, so it resets on another", () => {
+test("overlay: a note opens whole, and Show less is per handoff, so it resets on another", () => {
   const a = h(), b = h({ terminal: "t4" });
   let id = null;
-  assert.equal(noteOpen(id, a), false);
+  assert.equal(noteOpen(id, a), true, "open as it starts, so a warning in it shows");
   id = toggleNote(id, a);
-  assert.equal(noteOpen(id, a), true);
-  assert.equal(noteOpen(id, b), false, "another handoff's note starts closed");
-  assert.equal(noteOpen(id, h({ at: 2000 })), false, "so does the same agent's next handoff");
-  assert.equal(toggleNote(id, a), null, "Show less closes it");
+  assert.equal(noteOpen(id, a), false, "Show less closes it");
+  assert.equal(noteOpen(id, b), true, "another handoff's note starts open");
+  assert.equal(noteOpen(id, h({ at: 2000 })), true, "so does the same agent's next handoff");
+  assert.equal(toggleNote(id, a), null, "Show all opens it again");
   assert.equal(noteOpen(id, null), false);
 });
 

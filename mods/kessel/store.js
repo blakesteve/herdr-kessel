@@ -102,6 +102,13 @@ export function dismiss(h) {
   setShared(UNDO, d.undo);
 }
 
+/** Retires `h` with no Undo offered: every step done, its toast stays gone
+ * until the agent hands off again. Earlier still has it.
+ * @param {Handoff} h */
+export function retire(h) {
+  setShared(DISMISSED, dismissWith(dismissed(), h, Date.now()).dismissed);
+}
+
 /** The dismissal "Undo" still offers, or null. @returns {import("./data.js").Undo | null} */
 export function pendingUndo() {
   const u = /** @type {any} */ (shared(UNDO));

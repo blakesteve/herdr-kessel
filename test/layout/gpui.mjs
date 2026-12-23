@@ -45,6 +45,8 @@ export const h_flex = () => make("h_flex", "row");
 export const Avatar = { new: () => make("avatar", "block") };
 export const AvatarImage = { new: () => make("avatar-image", "block") };
 export const AvatarFallback = { new: () => make("avatar-fallback", "block") };
+/** Markdown text, wrapped by Herdr: like a string, it can't be measured here, and nothing that's measured draws one. */
+export const TextView = { markdown: () => make("text-view", "block"), html: () => make("text-view", "block") };
 
 /**
  * A recorded element's height in px: its own when set, else its children's

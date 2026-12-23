@@ -33,11 +33,11 @@ import { OVERLAY, chain, copyAllPlan, copyText, handoffId, isText, nextStep, ove
 import { fontsFor, palette } from "./look.js";
 import {
   dismiss, folder, loadAll, loadHistory, loadOne, markCopied, markHeld, markManyCopied, pendingUndo, progress, scenesOn, setScenes, slim,
-  undoDismiss, visible,
+  retire, undoDismiss, visible,
 } from "./store.js";
 import {
-  afterInstallEnded, barWidthFor, canToggleNote, dialogSize, folderChange, historyNatural, isLive, motionOn, noteOpen, overlayCommand, overlayKey,
-  followStep, misSized, overlayNatural, pageTo, paletteAction, pickShown, progressWithRuns, roleOf, toastList, toastPlan, toggleNote, updateButtonAction,
+  afterInstallEnded, barWidthFor, canToggleNote, dialogSize, dialogAlive, earlierFrom, recordsKey, toastStale, folderChange, historyNatural, isLive, motionOn, noteOpen, overlayCommand, overlayKey,
+  followStep, misSized, onOverlayClose, overlayNatural, pageTo, paletteAction, pickShown, progressWithRuns, roleOf, toastList, toastPlan, toggleNote, updateButtonAction,
   updateOpening, zoomOf,
 } from "./plan.js";
 import { GIVE_UP_AFTER, MOVE_FADE, NOTE_MOD, POLL, agentsKey, layoutOf, noteCount, noteModOf, placeStep, pollEvery } from "./place.js";
@@ -56,15 +56,41 @@ import {
 
 const WATCH_KEY = "kessel-watch";
 /**
+ * The token of the toast the watcher means to show (shared, so it outlasts a reload of
+ * the mod). A toast whose token isn't this one closes itself: one a reload orphaned,
+ * and the one showing when a dialog opens, which clears it.
+ */
+const TOAST_KEY = "kessel.toast";
+/**
  * The open overlay's id, so the hotkey closes it rather than stacking a
  * second. Module scope is shared by every copy of this build and starts
  * empty on each Herdr start, as no overlay survives one.
  * @type {{ id: string | null }}
  */
-const open = { id: null };
+/** The open handoff dialog: its id, when it last showed it was alive, and one being replaced. */
+const open = { id: /** @type {string | null} */ (null), beat: 0, replacing: /** @type {string | null} */ (null) };
+
+/** Closes the open dialog to open another in its place, so its close() retires nothing. */
+function replaceOpen() {
+  // Whichever build's watcher opened the toast, it goes as the dialog opens.
+  if (shared(TOAST_KEY) != null) setShared(TOAST_KEY, null);
+  if (!open.id) return;
+  open.replacing = open.id;
+  closeOverlay(open.id);
+}
+/**
+ * The watcher's sync, while one runs in this build: opening or closing the
+ * overlay calls it, so the toast hides and comes back at once rather than
+ * at the next tick. @type {{ sync: (() => void) | null }}
+ */
+const watcher = { sync: null };
 /** The open update dialog's id, the same way. @type {{ id: string | null }} */
 const updateOpen = { id: null };
 const FLASH_MS = 1500;
+/** Every how many of its 1.5 s ticks the watcher rereads the handoffs, in case its folder watch was stranded. */
+const WATCH_REREAD_TICKS = 4;
+/** How often an open overlay rereads the handoffs, for one that arrives while it's open. */
+const OVERLAY_REREAD_MS = 2000;
 /** How often the watcher asks whether an update check is due (update.js decides). */
 const UPDATE_TICK_MS = 30 * 60 * 1000;
 /** How often the watcher looks at the clone's HEAD and origin/main for a change made by hand. */
@@ -152,13 +178,15 @@ export function startWatcher() {
  * @param {Handoff[]} others
  */
 export function openFor(h, others) {
-  if (open.id) closeOverlay(open.id);
+  replaceOpen();
   const id = openOverlay({
     mod: "kessel", kind: "dialog", frame: "none",
     ...dialogSize(OVERLAY.width, overlayNatural(h, others.length), zoom(), viewport()),
     props: { role: "overlay", terminal: h?.terminal ?? null },
   });
   open.id = id;
+  open.beat = Date.now();
+  watcher.sync?.();
   return id;
 }
 
@@ -170,12 +198,14 @@ export function openFor(h, others) {
  * @param {string | null} [id]
  */
 export function openHistory(list, id = null) {
-  if (open.id) closeOverlay(open.id);
+  replaceOpen();
   open.id = openOverlay({
     mod: "kessel", kind: "dialog", frame: "none",
     ...dialogSize(OVERLAY.width, historyNatural(list), zoom(), viewport()),
     props: { role: "overlay", history: true, id: id ?? (list[0] ? handoffId(list[0]) : null) },
   });
+  open.beat = Date.now();
+  watcher.sync?.();
   return open.id;
 }
 
@@ -219,13 +249,15 @@ function progressFor(h) {
 export function openRun(req) {
   const now = runCardsNow(req);
   if (!now) return null;
-  if (open.id) closeOverlay(open.id);
+  replaceOpen();
   open.id = openOverlay({
     mod: "kessel", kind: "dialog", frame: "none",
     ...dialogSize(OVERLAY.width, overlayHeight(now.h, 0), zoom(), viewport()),
     // The cards go along as they were at the click, so their order holds.
     props: { role: "overlay", run: req, cards: now.cards, name: now.h.app },
   });
+  open.beat = Date.now();
+  watcher.sync?.();
   return open.id;
 }
 
@@ -288,6 +320,9 @@ export default class Kessel extends View {
   initWatch(cx) {
     /** @type {string | null} the toast window's overlay id */
     this.toast = null;
+    /** This watcher's sync, as the overlay calls it on opening and closing. */
+    this.syncRef = () => this.sync();
+    watcher.sync = this.syncRef;
     /** @type {string} what the toast window was last opened for */
     this.toastKey = "";
     /** @type {string} the same, without where it sits: a reopen that only moves it fades in */
@@ -352,7 +387,27 @@ export default class Kessel extends View {
       }
     });
     // Agents' turns and dismissals arrive by render; the timer settles the toast between them.
-    cx.timer.every(1500, () => this.sync());
+    // It also rereads the handoffs now and then: Herdr can strand the folder watch above (it
+    // logs "a reload stranded script tasks" as a dialog closes), and a handoff written after
+    // that would otherwise never toast. A reread that finds nothing new changes nothing.
+    let ticks = 0;
+    let rereading = false;
+    cx.timer.every(1500, (tcx) => {
+      this.sync();
+      if (++ticks % WATCH_REREAD_TICKS !== 0 || rereading || checking()) return;
+      rereading = true;
+      tcx.spawn(async () => {
+        try {
+          const records = await loadAll();
+          if (recordsKey(records) !== recordsKey(this.records)) {
+            this.records = records;
+            this.sync();
+          }
+        } finally {
+          rereading = false;
+        }
+      });
+    });
     // Each handoff's space logo (icons.js): looked for at most every LOGO_EVERY_MS per
     // folder, never in render, and shared for the toast and overlay to draw in
     // place of the letter tile. Nothing found, or any failure: the tile stays.
@@ -534,7 +589,7 @@ export default class Kessel extends View {
     const plan = toastPlan({
       visible: visible(this.records), sharing: sharing(shared(SHARE_KEY)), update: updateCard(),
       updateKey: updateKey(lastChecked()?.result ?? null), undo: pendingUndo(), records: this.records,
-      vp: viewport(), z: zoom(), lastKey: this.toastKey, notes: this.notes.count,
+      vp: viewport(), z: zoom(), lastKey: this.toastKey, notes: this.notes.count, overlayOpen: dialogAlive(open, Date.now()),
     });
     if (!plan.changed) return;
     this.toastKey = plan.key;
@@ -547,12 +602,15 @@ export default class Kessel extends View {
     if (!plan.open) {
       // Closed: the next toast starts in its corner.
       this.notes = { count: 0, lowerSince: null };
+      if (shared(TOAST_KEY) != null) setShared(TOAST_KEY, null);
       return;
     }
     const { frame, list, update, undo } = plan.open;
+    const token = `${Date.now()}.${Math.random().toString(36).slice(2, 8)}`;
+    setShared(TOAST_KEY, token);
     this.toast = openOverlay({
       mod: "kessel", kind: "window", frame: "none", width: frame.width, height: frame.height, at: frame.at,
-      props: { role: "toast", list: list.map(slim), update, undo, fade: moved },
+      props: { role: "toast", list: list.map(slim), update, undo, fade: moved, token },
     });
   }
 
@@ -609,7 +667,20 @@ export default class Kessel extends View {
     if (this.role === "watch") this.withdraw();
     if (this.role === "watch" && this.toast) closeOverlay(this.toast);
     if (this.role === "watch") this.toast = null;
-    if (this.role === "overlay" && open.id === props()?.overlay) open.id = null;
+    if (this.role === "watch" && watcher.sync === this.syncRef) watcher.sync = null;
+    // The overlay closing for good (not replaced by another, as Earlier replaces it): a handoff
+    // with every step done is retired, else its toast comes back, as the watcher's sync shows.
+    const replaced = this.role === "overlay" && open.replacing === props()?.overlay;
+    if (replaced) open.replacing = null;
+    if (this.role === "overlay" && (open.id === props()?.overlay || open.id === null)) {
+      if (!replaced && !this.closed && !this.run && this.records) {
+        const { h } = this.current();
+        const live = isLive(h, visible(this.records));
+        if (h && onOverlayClose({ h, progress: progressFor(h), live, paging: this.paging }) === "retire") retire(h);
+      }
+      open.id = null;
+      watcher.sync?.();
+    }
     if (this.role === "update" && updateOpen.id === props()?.overlay) updateOpen.id = null;
     this.closed = true;
     this.watch?.cancel?.();
@@ -629,7 +700,7 @@ export default class Kessel extends View {
     this.pageId = props()?.id ?? null;
     /** @type {Handoff[]} every handoff kessel keeps, newest first */
     this.history = [];
-    /** @type {string | null} the handoff whose note is open (Show all); any other's is closed */
+    /** @type {string | null} the handoff whose note is closed (Show less); any other's opens whole */
     this.noteId = null;
     this.focus = cx.focus_handle();
     this.focus.focus();
@@ -637,7 +708,30 @@ export default class Kessel extends View {
     cx.spawn(async (acx) => {
       this.records = await loadAll();
       this.history = await loadHistory(this.records);
+      // Opened for the newest: it stays on that one when another arrives.
+      if (!this.terminal && !this.paging && !this.run) this.terminal = visible(this.records)[0]?.terminal ?? null;
       acx.notify();
+    });
+    // The toast hides while this is open, so a handoff that arrives meanwhile shows here,
+    // under "Also waiting", and paging history reaches it: a light reread on a timer, as
+    // the watcher's, rather than a second watch of the folder.
+    let rereading = false;
+    cx.timer.every(OVERLAY_REREAD_MS, (tcx) => {
+      // Alive: the watcher hides the toast only while this beats, in case close() never runs.
+      if (!this.closed && open.id === props()?.overlay) open.beat = Date.now();
+      if (rereading || this.closed || !this.records) return;
+      rereading = true;
+      tcx.spawn(async (acx) => {
+        try {
+          const records = await loadAll();
+          if (this.closed || recordsKey(records) === recordsKey(this.records)) return;
+          this.records = records;
+          this.history = await loadHistory(this.records);
+          acx.notify();
+        } finally {
+          rereading = false;
+        }
+      });
     });
     cx.spawn(async () => { await readMotion(); });
     // Keys bound to kessel.next and kessel.all (keys.json) reach the open overlay here.
@@ -977,6 +1071,15 @@ export default class Kessel extends View {
             arriveAt: arrivedAt(this.shown), target: this.runTarget(w),
           }, Date.now(), MOTION.on)));
     }
+    if (this.role === "toast" && toastStale(props()?.token, shared(TOAST_KEY))) {
+      // Not the toast the watcher means to show: orphaned by a reload, or a dialog opened.
+      const id = props()?.overlay;
+      if (id && !this.closing) {
+        this.closing = true;
+        Promise.resolve().then(() => closeOverlay(id));
+      }
+      return div().size(2);
+    }
     if (this.role === "toast") {
       // Sharing the screen: no handoff shows, even before the watcher's next
       // tick reopens this toast without them; an update or Undo card still does.
@@ -1023,7 +1126,7 @@ export default class Kessel extends View {
       toggleNote: (cx2) => this.flipNote(h, cx2),
       live: isLive(h, waiting),
       earlierCount: this.run ? 0 : this.history.length,
-      openHistory: () => openHistory(this.history, h ? handoffId(h) : null),
+      openHistory: () => openHistory(this.history, earlierFrom(this.history, h)),
       pager: this.paging ? {
         index: cur.index ?? 0,
         count: this.history.length,
