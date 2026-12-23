@@ -3,9 +3,9 @@
 // main.js hand in the data, the palette and what each click does; what each
 // part says and which state it's in are view.js's, and tested there.
 import { div, image, svg } from "gpui-kit";
-import { Avatar, AvatarFallback, AvatarImage, h_flex, v_flex } from "gpui-base";
+import { Avatar, AvatarFallback, AvatarImage, TextView, h_flex, v_flex } from "gpui-base";
 import {
-  BODY_GLASS, GLASS, OVERLAY, SCENE_PX, TOAST, VEIL_TOP, copyAllPlan, hasBreaks, heroVeil, isText, textCount, doneCount, firstLine, initial, messageHeight, plain, sceneFor, toastItems, toastSlot, waitsOf,
+  BODY_GLASS, GLASS, OVERLAY, SCENE_PX, TOAST, VEIL_TOP, copyAllPlan, handoffId, hasBreaks, heroVeil, isText, shownTitle, textCount, doneCount, firstLine, initial, messageHeight, plain, sceneFor, toastItems, toastSlot, waitsOf,
 } from "./data.js";
 import {
   compactWords, copyAllHint, headerButtons, itemsLabel, noteView, pagerState, rowState, subline, toastNote, waitNote, waitState,
@@ -473,7 +473,7 @@ function frontToast(h, pr, p, f, on) {
   const header = h_flex().h(TOAST.header).flex_none().items_center().gap(10)
     .child(tile(h, on.logos, 28, 9, 13))
     .child(v_flex().flex_1().min_w(0)
-      .child(div().truncate().text_size(14.5).font_weight(600).child(plain(h.title) || h.app))
+      .child(div().truncate().text_size(14.5).font_weight(600).child(shownTitle(h)))
       .child(div().truncate().text_size(11.5).text_color(p.muted).child(waitNote(subline(h, false, Date.now()), h, pr))))
     .child(button(`x-${h.terminal}`, div().flex_none().size(32).rounded(9).bg(p.well).flex().items_center().justify_center()
       .text_size(15).text_color(p.muted).hover((s) => s.bg(p.hover).text_color(p.soft)).child("×"), () => on.dismiss(h)));
@@ -662,7 +662,7 @@ export function overlayCard(h, others, pr, p, f, on) {
   const header = h_flex().h(O.header).flex_none().items_center().gap(12)
     .child(tile(h, on.logos, 34, 10, 15))
     .child(v_flex().flex_1().min_w(0).gap(2)
-      .child(div().truncate().text_size(17).font_weight(600).child(plain(h.title) || h.app))
+      .child(div().truncate().text_size(17).font_weight(600).child(shownTitle(h)))
       .child(div().truncate().text_size(12).text_color(p.muted).child(subline(h, true, Date.now()))))
     .when(Boolean(h.model), (el) => el.child(div().flex_none().px(9).py(3).rounded(999).bg(p.chip)
       .text_size(11).font_weight(600).text_color(p.chipInk).child(h.model)))
@@ -674,10 +674,13 @@ export function overlayCard(h, others, pr, p, f, on) {
   const head = v_flex().flex_none().gap(10).child(header);
   const note = noteView(h, Boolean(on.noteOpen));
   if (note) {
-    // Closed, a long note is cut with "…" and offers Show all; open, it scrolls past its cap.
+    // The prose before the commands as written: list items, bold, paragraphs. Closed, a long
+    // note shows its first lines and offers Show all; open, it scrolls past its cap.
     const box = div().id("note").text_size(13.5).line_height(O.summaryLine / 13.5).text_color(p.soft)
       .max_h(note.maxLines * O.summaryLine);
-    head.child((note.toggle === "Show less" ? box.overflow_y_scrollbar() : box.overflow_hidden()).child(note.text));
+    const text = TextView.markdown(`note-${handoffId(h)}`, note.markdown).raw_html(false).selectable(true);
+    // It scrolls even when measured to fit: Markdown can take a line more than the estimate.
+    head.child(box.overflow_y_scrollbar().child(text));
     if (note.toggle) {
       head.child(button("note-toggle", h_flex().flex_none().h(O.noteToggle).items_center()
         .text_size(12).font_weight(600).text_color(p.accentInk).hover((st) => st.text_color(p.ink))

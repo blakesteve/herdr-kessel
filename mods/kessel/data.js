@@ -13,7 +13,7 @@ export const VERSION_TEXT = 2;
 /**
  * @typedef {{ kind: "sent", line: string } | { kind: "message", text: string }} Architect
  * @typedef {{
- *   v: number, terminal: string, at: number, app: string, title: string, summary: string,
+ *   v: number, terminal: string, at: number, app: string, title: string, summary: string, intro?: string,
  *   architect: Architect | null, commands: string[], kinds?: string[], waits?: Wait[], after: string, source?: "run", runCards?: any[],
  *   cwd: string | null, branch: string | null, model: string | null,
  *   apps?: AppRef[], banner?: boolean,
@@ -534,9 +534,9 @@ export const OVERLAY = {
   gap: 22,
   header: 38,
   summaryLine: 20,
-  summaryLines: 3,
-  /** Opened with Show all: the whole note, scrolling past this many lines. */
-  summaryOpenLines: 10,
+  summaryLines: 5,
+  /** Open, as it starts: the whole note, scrolling past this many lines. `summaryLines` is its height closed (Show less). */
+  summaryOpenLines: 14,
   /** The Show all / Show less row under a note that's cut off. */
   noteToggle: 22,
   label: 16,
@@ -618,10 +618,76 @@ export function messageHeight(text) {
   return Math.min(O.messageMax, wrappedLines(text, 560, 7.1) * O.messageLine + 28);
 }
 
-/** The handoff's own note as drawn, or "" when it has none or it only repeats the title. @param {Handoff} h */
+/** The title a header shows when the handoff's own doesn't fit on its line. */
+export const TITLE_LABEL = "Handoff";
+/** How wide a title may be, in the width of a Latin letter (a wide CJK one counts two): about what the toast's header holds. */
+export const TITLE_FITS = 44;
+
+/** `text`'s width in Latin letters: a wide character (CJK, full-width) counts two. @param {string} text */
+export function textWidth(text) {
+  let w = 0;
+  for (const ch of String(text)) w += /[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6]/u.test(ch) ? 2 : 1;
+  return w;
+}
+
+/**
+ * The title a header shows: the handoff's first sentence when it fits on
+ * the header's one line, else TITLE_LABEL, never a sentence cut short. The
+ * app and the session line beside it say what the handoff is; its words
+ * show whole in the note. Run cards keep their own title.
+ * @param {Handoff} h
+ */
+export function shownTitle(h) {
+  if (h.source === "run") return h.title;
+  const t = plain(h.title).trim();
+  return t && textWidth(t) <= TITLE_FITS ? t : TITLE_LABEL;
+}
+
+/** The prose before the commands, as Markdown with its lines kept; a record from before `intro` gives its summary. @param {Handoff} h */
+export function introOf(h) {
+  return typeof h.intro === "string" && h.intro.trim() ? h.intro : String(h.summary ?? "");
+}
+
+/**
+ * The note's Markdown less the sentence the header already shows: when the
+ * title shown is the intro's first sentence, the note starts after it, so the
+ * two never repeat. A list marker or heading mark before it goes with it.
+ * @param {Handoff} h
+ */
+export function noteBody(h) {
+  const md = introOf(h).trim();
+  const title = shownTitle(h);
+  if (!title || title === TITLE_LABEL) return md;
+  const want = flat(title);
+  const lead = /^(?:[-*+]\s+|\d+[.)]\s+|#{1,6}\s+)?/.exec(md)?.[0] ?? "";
+  const last = Math.min(md.length, lead.length + 2 * title.length + 16);
+  for (let i = lead.length + 1; i <= last; i++) {
+    if (flat(md.slice(lead.length, i)) === want) return md.slice(i).trim();
+  }
+  return md;
+}
+
+/** Plain text with its runs of space and line breaks as one space. @param {string} text */
+function flat(text) {
+  return plain(text).replace(/\s+/g, " ").trim();
+}
+
+/** The handoff's own note in plain form, one line, list markers taken off; "" when it has none or it only repeats the title shown. @param {Handoff} h */
 export function noteText(h) {
-  if (!h.summary || h.summary === h.title) return "";
-  return plain(h.summary);
+  if (!h.summary) return "";
+  return plain(noteBody(h)).split("\n").map((l) => l.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, "").trim()).filter(Boolean).join(" ");
+}
+
+/** The note as Markdown, for the overlay: its list items, bold and paragraphs kept. "" when there's no note. @param {Handoff} h */
+export function noteMarkdown(h) {
+  return noteText(h) ? noteBody(h) : "";
+}
+
+/** How many lines the note takes in the overlay, each of its lines wrapped. @param {Handoff} h */
+export function noteLines(h) {
+  const md = noteMarkdown(h);
+  if (!md) return 0;
+  return wrappedLines(plain(md).replace(/^\s*[-*+]\s+/gm, "•  "), NOTE_MEASURE.width, NOTE_MEASURE.charPx);
 }
 
 /** The overlay note's width and a character's width in px, for measuring it. */
@@ -670,8 +736,7 @@ export function clipToLines(text, m, lines) {
 
 /** Whether the overlay's note is longer than its closed lines, so it needs Show all. @param {Handoff} h */
 export function noteClipped(h) {
-  const t = noteText(h);
-  return Boolean(t) && wrappedLines(t, NOTE_MEASURE.width, NOTE_MEASURE.charPx) > OVERLAY.summaryLines;
+  return noteLines(h) > OVERLAY.summaryLines;
 }
 
 /**
@@ -697,12 +762,11 @@ export function toastSlotHeight(h) {
   return 0;
 }
 
-/** How many summary lines show under the header (0 when the title says it all).
+/** How many note lines show under the header as the overlay opens, the note whole up to its
+ * scrolling cap (0 when the title says it all).
  * @param {Handoff} h */
 export function summaryLines(h) {
-  const t = noteText(h);
-  if (!t) return 0;
-  return Math.min(OVERLAY.summaryLines, wrappedLines(t, NOTE_MEASURE.width, NOTE_MEASURE.charPx));
+  return Math.min(OVERLAY.summaryOpenLines, noteLines(h));
 }
 
 /** The overlay's natural height for `h`; the dialog is opened at this, capped by the window.

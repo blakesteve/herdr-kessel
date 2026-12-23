@@ -113,6 +113,35 @@ function unwrap(line) {
   return m ? m[m.length - 1].trim() : t;
 }
 
+/**
+ * Lines kept as written, less blank lines at either end and runs of them
+ * inside: a block of Markdown.
+ * @param {string[]} lines
+ */
+function block(lines) {
+  return lines.join("\n").replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/**
+ * A title from the prose's lines: the first sentence of its first line, so
+ * a line introducing a list ("…all four are fixed:") never runs into it.
+ * @param {string[]} lines
+ */
+function titleOf(lines) {
+  const mark = /^\s*(?:[-*+]\s+|\d+[.)]\s+|#{1,6}\s+)/;
+  const start = lines.findIndex((l) => l.trim());
+  if (start < 0) return "";
+  // A list item or heading first is a title alone; else the first paragraph,
+  // to a blank line or a list, so a sentence wrapped over lines stays whole.
+  if (mark.test(lines[start])) return firstSentence(lines[start].replace(mark, ""));
+  const para = [];
+  for (const l of lines.slice(start)) {
+    if (!l.trim() || mark.test(l)) break;
+    para.push(l.trim());
+  }
+  return firstSentence(para.join(" "));
+}
+
 /** The first sentence of a paragraph, for a title. */
 export function firstSentence(text) {
   const m = /^(.+?[.!?])(?=\s+[A-Z0-9`"(]|$)/.exec(text.trim());
@@ -328,6 +357,7 @@ export function cdTarget(command) {
  *   banner: boolean,
  *   title: string,
  *   summary: string,
+ *   intro: string,
  *   architect: Architect | null,
  *   commands: string[],
  *   kinds?: ("command" | "text")[],
@@ -336,7 +366,9 @@ export function cdTarget(command) {
  * }} Handoff
  *   `commands` holds every item to copy, in order. `kinds`, aligned with
  *   it, is there only when one of them is a text block; without it, all
- *   are commands.
+ *   are commands. `summary` is the prose before the commands as one line;
+ *   `intro` is the same prose with its lines kept (list items, bold,
+ *   paragraphs), to draw as Markdown.
  */
 
 /**
@@ -471,8 +503,9 @@ export function parseHandoff(md) {
     app: apps.join(" + "),
     apps,
     banner,
-    title: firstSentence(text),
+    title: titleOf(summary),
     summary: text,
+    intro: block(summary),
     architect,
     commands,
     ...(kinds.includes("text") ? { kinds } : {}),

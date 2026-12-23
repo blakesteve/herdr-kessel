@@ -4,7 +4,7 @@
 // gpui-kit; keeping them here, with no Herdr import, lets node test them.
 
 import {
-  NOTE_MEASURE, OVERLAY, TOAST, TOAST_NOTE_MEASURE, clipToLines, clock, dayLabel, firstUndone, noteClipped, noteText, plain, toastNoteLines,
+  OVERLAY, TOAST, TOAST_NOTE_MEASURE, clipToLines, clock, dayLabel, firstUndone, noteClipped, noteMarkdown, noteText, plain, shownTitle, toastNoteLines,
   textCount, toastItems, toastSlot, waitShort, waitingOn,
 } from "./data.js";
 
@@ -41,7 +41,7 @@ export function compactWords(h) {
   const n = h.commands.length - texts;
   const kind = h.architect?.kind === "sent" ? "A" : h.architect?.kind === "message" ? "B" : null;
   const commands = n || !texts ? `${n} command${n === 1 ? "" : "s"}` : null;
-  return [plain(h.title), kind, commands, texts ? `${texts} text${texts === 1 ? "" : "s"}` : null].filter(Boolean).join(" · ");
+  return [shownTitle(h), kind, commands, texts ? `${texts} text${texts === 1 ? "" : "s"}` : null].filter(Boolean).join(" · ");
 }
 
 /**
@@ -124,18 +124,20 @@ export function pagerState(pg) {
 }
 
 /**
- * The overlay's note under the header. Closed, a long one is cut to its
- * first lines with "…" and offers Show all; open, it's whole (scrolling past
- * `maxLines`) and offers Show less. Null when the handoff has no note.
+ * The overlay's note under the header: the prose before the commands as
+ * Markdown (its list items, bold and paragraphs). Closed, a long one shows
+ * its first `maxLines` lines and offers Show all; open, it's whole
+ * (scrolling past `maxLines`) and offers Show less. Null when the handoff
+ * has no note.
  * @param {Handoff} h @param {boolean} open
- * @returns {{ text: string, clipped: boolean, maxLines: number, toggle: "Show all" | "Show less" | null } | null}
+ * @returns {{ markdown: string, clipped: boolean, maxLines: number, toggle: "Show all" | "Show less" | null } | null}
  */
 export function noteView(h, open) {
-  const full = noteText(h);
-  if (!full) return null;
-  if (!noteClipped(h)) return { text: full, clipped: false, maxLines: OVERLAY.summaryLines, toggle: null };
-  if (open) return { text: full, clipped: false, maxLines: OVERLAY.summaryOpenLines, toggle: "Show less" };
-  return { text: clipToLines(full, NOTE_MEASURE, OVERLAY.summaryLines).text, clipped: true, maxLines: OVERLAY.summaryLines, toggle: "Show all" };
+  const markdown = noteMarkdown(h);
+  if (!markdown) return null;
+  if (!noteClipped(h)) return { markdown, clipped: false, maxLines: OVERLAY.summaryLines, toggle: null };
+  if (open) return { markdown, clipped: false, maxLines: OVERLAY.summaryOpenLines, toggle: "Show less" };
+  return { markdown, clipped: true, maxLines: OVERLAY.summaryLines, toggle: "Show all" };
 }
 
 /**

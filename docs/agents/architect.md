@@ -36,7 +36,9 @@ Your last message to the person, when it gives them commands, is laid out so,
 and only yours carries the banner:
 
 1. The first line, alone, with nothing above it: `━━━━ HANDOFF · <app> ━━━━`
-2. One or two sentences: what's done, plainly. The first is the toast's title.
+2. One or two sentences: what's done, plainly. The first is the title when it
+   fits on one line (about 44 letters). Everything before the first command
+   shows whole in the dialog, lists and bold included, so put a warning there.
 3. The commands, one per fenced block tagged `bash`, in the order to run them,
    each exactly as it should be pasted. Text for the person to paste somewhere
    else (a message to send, a note for a thread) goes in its own block tagged

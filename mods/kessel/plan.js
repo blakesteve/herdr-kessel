@@ -4,7 +4,7 @@
 // command or an update-dialog button does, and does it. No Herdr import, so
 // node tests every rule here; main.js keeps only the calls into Herdr.
 
-import { OVERLAY, handoffId, noteClipped, overlayHeight, shownKey, toastFrame, toastHeight } from "./data.js";
+import { OVERLAY, doneCount, handoffId, noteClipped, overlayHeight, shownKey, toastFrame, toastHeight } from "./data.js";
 import { withRanClean } from "./runcards.js";
 
 /** @typedef {import("./data.js").Handoff} Handoff */
@@ -90,12 +90,13 @@ export function overlayKey(keystroke) {
 }
 
 /**
- * Whether the note is open for `h`. The overlay keeps the id of the one
- * handoff whose note is open, so the toggle resets for any other.
- * @param {string | null} openId @param {Handoff | null} h
+ * Whether the note is open for `h`. A note opens whole, so a warning in it
+ * is never behind a toggle; the overlay keeps the id of the one handoff
+ * whose note was closed (Show less), so the toggle resets for any other.
+ * @param {string | null} closedId @param {Handoff | null} h
  */
-export function noteOpen(openId, h) {
-  return Boolean(h) && openId === handoffId(h);
+export function noteOpen(closedId, h) {
+  return Boolean(h) && closedId !== handoffId(h);
 }
 
 /** Whether S (or the toggle) has anything to do: `h` has a note long enough to cut. @param {Handoff | null} h */
@@ -103,22 +104,29 @@ export function canToggleNote(h) {
   return Boolean(h) && noteClipped(h);
 }
 
-/** The open id after Show all or Show less on `h`. @param {string | null} openId @param {Handoff} h */
-export function toggleNote(openId, h) {
-  return noteOpen(openId, h) ? null : handoffId(h);
+/** The closed id after Show less or Show all on `h`. @param {string | null} closedId @param {Handoff} h */
+export function toggleNote(closedId, h) {
+  return noteOpen(closedId, h) ? handoffId(h) : null;
 }
 
 /**
  * The toast window for now: what it shows and where, and whether it has to
  * reopen (`key` differs from the one it was opened for). While the screen
  * is shared no handoff shows; an update or Undo card, which shows no
- * command, still does. No window at all when there's nothing to show.
+ * command, still does. While the overlay is open nothing shows: the toast
+ * waits behind it and comes back when it closes. No window at all when
+ * there's nothing to show.
  * @param {{ visible: Handoff[], sharing: boolean, update: { title: string, line: string } | null, updateKey: string,
- *   undo: import("./data.js").Undo | null, records: Map<string, Handoff>, vp: Size, z: number, lastKey: string, notes?: number }} s
+ *   undo: import("./data.js").Undo | null, records: Map<string, Handoff>, vp: Size, z: number, lastKey: string, notes?: number,
+ *   overlayOpen?: boolean }} s
  * `notes`: how many of Herdr's notifications the toast makes room for. `content` is the key
  * without them, so a reopen that only moves the toast can be told from one that changes it.
  */
-export function toastPlan({ visible, sharing, update, updateKey, undo, records, vp, z, lastKey, notes = 0 }) {
+export function toastPlan({ visible, sharing, update, updateKey, undo, records, vp, z, lastKey, notes = 0, overlayOpen = false }) {
+  if (overlayOpen) {
+    const key = "overlay";
+    return { key, content: key, changed: key !== lastKey, open: null };
+  }
   const list = sharing ? [] : visible;
   // A dismissal's Undo, while it lasts and its handoff is still here to bring back.
   const u = undo && records.get(undo.terminal)?.at === undo.at ? undo : null;
@@ -149,6 +157,33 @@ export function pickShown({ paging, history, pageId, visible, records, terminal 
   }
   const h = (terminal && records.get(terminal)) || visible[0] || null;
   return { h, others: visible.filter((o) => o !== h) };
+}
+
+/**
+ * Where Earlier opens history from the overlay showing `h`: one handoff
+ * back from it, so the first press already goes back. At the oldest, `h`
+ * itself; with `h` not in history (Run cards, nothing shown), the newest.
+ * @param {Handoff[]} history newest first @param {Handoff | null} h
+ * @returns {string | null}
+ */
+export function earlierFrom(history, h) {
+  const i = h ? history.findIndex((x) => handoffId(x) === handoffId(h)) : -1;
+  if (i < 0) return history[0] ? handoffId(history[0]) : null;
+  return pageTo(history, i, 1) ?? handoffId(h);
+}
+
+/**
+ * What closing the overlay does to the handoff it showed: "retire" it when
+ * it's still waiting and every item is copied (or it had none), so its
+ * toast doesn't come back; else nothing, and the toast returns with it.
+ * Paging history or Run cards retires nothing.
+ * @param {{ h: Handoff | null, progress: Progress, live: boolean, paging: boolean }} s
+ * @returns {"retire" | null}
+ */
+export function onOverlayClose({ h, progress, live, paging }) {
+  if (!h || !live || paging || h.source === "run") return null;
+  const n = h.commands.length;
+  return doneCount(progress, n) >= n ? "retire" : null;
 }
 
 /** The id to page to, `by` from `index` (+1 earlier, -1 later), or null at either end. @param {Handoff[]} history @param {number} index @param {number} by */
@@ -255,4 +290,34 @@ export function roleOf(p) {
   const o = /** @type {any} */ (p);
   if (typeof o?.role === "string") return o.role;
   return o?.overlay ? "launch" : "block";
+}
+
+/**
+ * The handoffs as one string, to tell when a reread found something new: each
+ * terminal with its handoff's time, in a fixed order.
+ * @param {Map<string, Handoff>} records
+ */
+export function recordsKey(records) {
+  return [...records.values()].map((h) => `${h.terminal}@${h.at}`).sort().join(",");
+}
+
+/** How long a dialog counts as open after its last beat (it beats every 2 s). */
+export const DIALOG_STALE_MS = 6000;
+
+/**
+ * Whether the handoff dialog is open, for hiding the toast: it has an id and
+ * beat lately, so one that died without closing never hides the toast for good.
+ * @param {{ id: string | null, beat: number }} open @param {number} now
+ */
+export function dialogAlive(open, now) {
+  return Boolean(open.id) && now - open.beat < DIALOG_STALE_MS;
+}
+
+/**
+ * Whether a toast should close itself: its token isn't the one the watcher last
+ * published. One from before tokens has none, and a dialog opening clears it.
+ * @param {unknown} token @param {unknown} current
+ */
+export function toastStale(token, current) {
+  return typeof token !== "string" || token !== current;
 }

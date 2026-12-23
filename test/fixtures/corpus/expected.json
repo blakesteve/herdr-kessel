@@ -36,7 +36,7 @@
   "apps": [
    "kettle-ui"
   ],
-  "title": "The kettle library's 2.1 is merged, and the ticket is closed. **Hold the tea-shop merge.** CI passed on the first commit only; the second still runs.",
+  "title": "The kettle library's 2.1 is merged, and the ticket is closed.",
   "commands": [
    "cd ~/Documents/workspace/kettle-ui && git switch main && git pull"
   ],
@@ -166,6 +166,24 @@
    "text"
   ],
   "waits": []
+ },
+ "h12-intro-list.md": {
+  "banner": true,
+  "apps": [
+   "tea-shop"
+  ],
+  "title": "The new menu screenshots show all four problems fixed:",
+  "commands": [
+   "cd ~/Documents/workspace/tea-shop",
+   "git push -u origin demo/menu-fixes",
+   "gh pr merge --squash"
+  ],
+  "waits": [
+   {
+    "after": 1,
+    "text": "green CI."
+   }
+  ]
  },
  "l01-inline-cut.md": {
   "banner": false,

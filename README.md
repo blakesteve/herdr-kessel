@@ -23,17 +23,25 @@ whole, with its commands numbered, each one a click from the clipboard.
   overlay; × dismisses it, and for a few seconds **Dismissed · Undo** takes
   its place. Its rows copy too. Under the title it shows whether the agent
   messaged the architect (A) or left a message to paste (B); otherwise, the
-  first two lines of the handoff's own note.
-- **The overlay**: the app, title, branch and time, and the handoff's note
-  (a long one is cut with "…": **Show all**, or S, opens the rest); whether
+  first two lines of the handoff's own note. It hides while the overlay is
+  open, and comes back when the overlay closes with steps left; closed with
+  every step copied (or a handoff with nothing to copy), the handoff is done
+  and its toast stays gone; closing a page of earlier handoffs never does that. A handoff
+  that arrives while the overlay is open shows in it under **Also waiting**.
+- **The overlay**: the app, title, branch and time, and the handoff's note:
+  everything written before the first command, its lists and bold kept,
+  whole (a long one scrolls; **Show less**, or S, shortens it). The title is
+  the handoff's first sentence when it fits on its line, else "Handoff",
+  never a sentence cut short. Then whether
   the agent messaged the architect (A) or left a message to paste (B, with
   Copy); then the commands. Click a command to copy it and the next one lights; ↵ copies the
   next; **Copy all** joins them with ` && `. The progress bar eases to its new
   fill on each copy. Esc closes it and keeps the handoff.
 - **Earlier handoffs**: every handoff is kept, so one you dismissed or
-  answered comes back. **Earlier** in the overlay (or **Kessel: earlier
-  handoffs** from the palette) pages back through them, newest first, each as
-  it was, with its copy progress. ← and → page.
+  answered comes back. **Earlier** in the overlay goes back one handoff from
+  the one shown, then pages back through them, newest first, each as it was,
+  with its copy progress (**Kessel: earlier handoffs** from the palette
+  starts at the newest). ← and → page.
 - **Space scenes**: each handoff gets one of four illustrated scenes behind
   its glass (a nebula, the Maw's black holes, a hyperspace jump, an asteroid
   run), the same one in the toast, the overlay and history. Nothing in them
@@ -124,7 +132,7 @@ UI font, else Geist.
 | ⌘⇧O (the letter O) | anywhere | Open the newest handoff; again to close it |
 | ↵ | the overlay | Copy the next command; at a wait, stop once, then go on |
 | ← → | earlier handoffs | Page to an earlier or later one |
-| S | the overlay | Show all of a long note, or show less (only when it's cut off) |
+| S | the overlay | Show less of a long note, or all of it again (only when it's long) |
 | Esc | the overlay | Close it; the handoff stays |
 
 ⌘⇧O is free in Herdr's default keys and in herdr-scruffy's. To pick another,
@@ -144,7 +152,10 @@ hands you commands uses the banner; see [Running a team](#running-a-team).
    `━━━━ HANDOFF · demo-app + demo-api ━━━━`. The app picks the logo and the
    branch (see [How it works](#how-it-works)).
 2. **One or two sentences:** what's done, plainly. The first sentence is the
-   toast's title.
+   title when it fits on the header's line (about 44 letters), else the title
+   reads "Handoff". Everything before the first command shows whole in the
+   overlay, lists and bold included, so a warning there is never cut; a
+   first sentence shown as the title isn't repeated under it.
 3. **The architect, one of two:**
    - **A.** `Messaged the architect: <the exact line sent>`, when the note went
      by message already.
@@ -319,7 +330,8 @@ To set one up:
   leaves at once outside Herdr (no `HC_TERMINAL_ID`) and in background
   sessions. It reads the turn's last assistant text (`last_assistant_message`,
   else the tail of the transcript), and when that's a handoff writes
-  `~/.config/herdr-kessel/<terminal>.json` atomically: the app, title, summary,
+  `~/.config/herdr-kessel/<terminal>.json` atomically: the app, title, summary
+  (and the same prose with its lines kept, to draw as Markdown),
   the A line or B note, the commands, the apps with each one's folder, the
   branch, the model and the time. The banner's app decides the folder, not
   the session's: an agent's shell can sit in another app's repo, or in no
@@ -338,8 +350,14 @@ To set one up:
   command ends (it starts `[herdr-kit] ▶ Run`) isn't a reply, so the handoff
   stays. It always exits 0, and it never blocks Claude. Everything it
   writes stays in `~/.config/herdr-kessel/`, never in the clone.
-- **The mod** (`mods/kessel/`) watches that folder. Its watcher keeps one toast window
-  in the bottom right in step with what should show; the overlay is a dialog.
+- **The mod** (`mods/kessel/`) watches that folder, and rereads it every 6
+  seconds as well, since Herdr can drop a mod's folder watch as a dialog
+  closes. Its watcher keeps one toast window in the bottom right in step with
+  what should show, hidden while the overlay, a dialog, is open; the overlay
+  rereads the folder every 2 seconds while it's open. Each toast carries a
+  token the watcher keeps in Herdr's shared state, and a toast whose token
+  isn't the current one closes itself: so a toast left behind when the mod
+  reloads goes too, and opening the overlay clears the token.
   A handoff hides once you dismiss it or its file goes. The agent's status in
   Herdr plays no part, so a turn a background task or subagent starts doesn't
   hide it.
