@@ -1,6 +1,6 @@
 {
   "name": "herdr-kessel",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "type": "module",
   "description": "A Herdr mod and Claude Code hook: a toast when an agent hands off, opening into its commands.",

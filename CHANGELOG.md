@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.1](https://github.com/blakesteve/herdr-kessel/compare/v1.1.0...v1.1.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* **dialog:** show the whole handoff, hide the toast while open, and step back one ([#26](https://github.com/blakesteve/herdr-kessel/issues/26)) ([557c747](https://github.com/blakesteve/herdr-kessel/commit/557c747d9dfd8950b303ce6082d5edf7f074d5d9))
+
 ## [1.1.0](https://github.com/blakesteve/herdr-kessel/compare/v1.0.0...v1.1.0) (2026-12-17)
 
 
